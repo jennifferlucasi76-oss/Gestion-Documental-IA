@@ -375,3 +375,93 @@ No inventes cifras que no estén en el JSON de entrada.`;
     model: CHAT_MODEL,
   };
 }
+
+export interface AreaConsolidadoAiReport {
+  departmentSummary: string;
+  complianceHighlights: string[];
+  auditObservations: string[];
+  juntaRecommendations: string[];
+  generatedAt: string;
+  model: string;
+}
+
+/**
+ * Genera un consolidado departamental automatizado con IA para Juntas de Área o auditorías internas.
+ */
+export async function generateAreaConsolidadoReport(input: {
+  areaFilter: string;
+  totalDeliverables: number;
+  approvedCount: number;
+  pendingCount: number;
+  observedCount: number;
+  uniqueDocentesCount: number;
+  byDeliverableType: Array<{ type: string; count: number }>;
+  byArea: Array<{ area: string; total: number; approved: number }>;
+  totalRepoDocs: number;
+}): Promise<AreaConsolidadoAiReport> {
+  const apiKey = getOpenAiKey();
+
+  const systemPrompt = `Eres un asistente académico-administrativo de Inteligencia Artificial para la Coordinación de Área de la Unidad Educativa San José (Guayaquil, Ecuador).
+Con base en los indicadores de producción documental del departamento, redacta un informe consolidado para Junta de Área o auditoría interna devolviendo EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
+{
+  "departmentSummary": "Párrafo ejecutivo de 3 a 4 oraciones resumiendo la producción y cumplimiento documental del área.",
+  "complianceHighlights": ["3 logros o indicadores concretos basados estrictamente en los datos provistos"],
+  "auditObservations": ["2 a 3 puntos de atención sobre entregables pendientes, observados o brechas de revisión"],
+  "juntaRecommendations": ["3 acuerdos o acciones concretas sugeridas para la próxima Junta de Área"]
+}`;
+
+  const response = await fetch(`${OPENAI_BASE_URL}/chat/completions`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      model: CHAT_MODEL,
+      temperature: 0.2,
+      response_format: { type: "json_object" },
+      messages: [
+        { role: "system", content: systemPrompt },
+        {
+          role: "user",
+          content: `Datos del consolidado departamental:\n${JSON.stringify(input, null, 2)}`,
+        },
+      ],
+    }),
+  });
+
+  if (!response.ok) {
+    const errBody = await response.text().catch(() => "");
+    throw new Error(
+      `Error generando consolidado de área con OpenAI (${response.status}): ${errBody.slice(0, 200)}`
+    );
+  }
+
+  const payload = (await response.json()) as {
+    choices?: Array<{ message?: { content?: string } }>;
+  };
+  const rawContent = payload.choices?.[0]?.message?.content;
+  if (!rawContent) {
+    throw new Error("El modelo de IA devolvió una respuesta vacía.");
+  }
+
+  const parsed = JSON.parse(rawContent) as Record<string, unknown>;
+  const toList = (val: unknown): string[] =>
+    Array.isArray(val)
+      ? val
+          .map((x) => String(x ?? "").trim())
+          .filter(Boolean)
+          .slice(0, 5)
+      : [];
+
+  return {
+    departmentSummary:
+      String(parsed.departmentSummary ?? "").trim() ||
+      "Consolidado departamental generado automáticamente para Junta de Área.",
+    complianceHighlights: toList(parsed.complianceHighlights),
+    auditObservations: toList(parsed.auditObservations),
+    juntaRecommendations: toList(parsed.juntaRecommendations),
+    generatedAt: new Date().toISOString(),
+    model: CHAT_MODEL,
+  };
+}

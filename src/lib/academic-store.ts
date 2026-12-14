@@ -11,6 +11,13 @@ export type DeliverableType =
 
 export type ReviewStatus = "pendiente_revision" | "aprobado" | "observado";
 
+export interface DeliverableRevisionEntry {
+  status: ReviewStatus;
+  feedback: string;
+  reviewerName: string;
+  reviewedAt: string;
+}
+
 export interface AcademicDeliverableRecord {
   id: string;
   documentId: string;
@@ -32,7 +39,20 @@ export interface AcademicDeliverableRecord {
   coordinatorFeedback: string | null;
   reviewedBy: string | null;
   reviewedAt: string | null;
+  revisionHistory?: DeliverableRevisionEntry[];
   createdAt: string;
+}
+
+export interface KnowledgeEnrichmentEntry {
+  id: string;
+  documentId: string;
+  documentTitle: string;
+  academicArea: string;
+  addedTags: string[];
+  topicUpdated: string;
+  crossClassificationNote: string;
+  enrichedBy: string;
+  enrichedAt: string;
 }
 
 export type DeceCategory =
@@ -67,6 +87,7 @@ export interface DeceFollowUpRecord {
 export interface AcademicWorkflowStore {
   deliverables: AcademicDeliverableRecord[];
   deceCases: DeceFollowUpRecord[];
+  knowledgeEnrichments?: KnowledgeEnrichmentEntry[];
 }
 
 export const DELIVERABLE_TYPE_LABELS: Record<DeliverableType, string> = {
@@ -101,7 +122,7 @@ export async function readAcademicStore(): Promise<AcademicWorkflowStore> {
     .download(ACADEMIC_STORE_PATH);
 
   if (error || !data) {
-    return { deliverables: [], deceCases: [] };
+    return { deliverables: [], deceCases: [], knowledgeEnrichments: [] };
   }
 
   try {
@@ -110,9 +131,12 @@ export async function readAcademicStore(): Promise<AcademicWorkflowStore> {
     return {
       deliverables: Array.isArray(parsed.deliverables) ? parsed.deliverables : [],
       deceCases: Array.isArray(parsed.deceCases) ? parsed.deceCases : [],
+      knowledgeEnrichments: Array.isArray(parsed.knowledgeEnrichments)
+        ? parsed.knowledgeEnrichments
+        : [],
     };
   } catch {
-    return { deliverables: [], deceCases: [] };
+    return { deliverables: [], deceCases: [], knowledgeEnrichments: [] };
   }
 }
 

@@ -62,7 +62,10 @@ export function RoleDashboardShell({
     | "evaluacion"
     | "entregables"
     | "consulta"
-    | "seguimiento";
+    | "seguimiento"
+    | "revision"
+    | "consolidados"
+    | "conocimiento";
   pageTitle?: string;
   children?: ReactNode;
 }) {
@@ -303,8 +306,71 @@ export function RoleDashboardShell({
                 </>
               )}
 
+              {roleKey === "coordinador" && (
+                <>
+                  <li>
+                    <Link
+                      href="/panel/coordinador/revision"
+                      className={`flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold transition ${
+                        activeNav === "revision"
+                          ? "bg-ue-crimson text-white shadow-sm shadow-ue-crimson/20"
+                          : "text-foreground/75 hover:bg-ue-crimson-soft/70 hover:text-ue-crimson"
+                      }`}
+                    >
+                      <ClipboardCheck
+                        className={`h-4 w-4 ${
+                          activeNav === "revision"
+                            ? "text-ue-gold"
+                            : "text-ue-crimson/70"
+                        }`}
+                      />
+                      Revisión y Aprobación
+                    </Link>
+                  </li>
+                  <li>
+                    <Link
+                      href="/panel/coordinador/consolidados"
+                      className={`flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold transition ${
+                        activeNav === "consolidados"
+                          ? "bg-ue-crimson text-white shadow-sm shadow-ue-crimson/20"
+                          : "text-foreground/75 hover:bg-ue-crimson-soft/70 hover:text-ue-crimson"
+                      }`}
+                    >
+                      <Layers
+                        className={`h-4 w-4 ${
+                          activeNav === "consolidados"
+                            ? "text-ue-gold"
+                            : "text-ue-crimson/70"
+                        }`}
+                      />
+                      Consolidados de Área
+                    </Link>
+                  </li>
+                  <li>
+                    <Link
+                      href="/panel/coordinador/conocimiento"
+                      className={`flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold transition ${
+                        activeNav === "conocimiento"
+                          ? "bg-ue-crimson text-white shadow-sm shadow-ue-crimson/20"
+                          : "text-foreground/75 hover:bg-ue-crimson-soft/70 hover:text-ue-crimson"
+                      }`}
+                    >
+                      <Brain
+                        className={`h-4 w-4 ${
+                          activeNav === "conocimiento"
+                            ? "text-ue-gold"
+                            : "text-ue-crimson/70"
+                        }`}
+                      />
+                      Base de Conocimiento
+                    </Link>
+                  </li>
+                </>
+              )}
+
               {roleKey !== "rector" &&
                 roleKey !== "docente" &&
+                roleKey !== "coordinador" &&
                 config.modules.map((mod) => {
                   const Icon = ICON_MAP[mod.iconName];
                   return (
