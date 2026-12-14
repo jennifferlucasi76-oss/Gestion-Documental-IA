@@ -59,7 +59,10 @@ export function RoleDashboardShell({
     | "politicas"
     | "auditoria"
     | "ejecutiva"
-    | "evaluacion";
+    | "evaluacion"
+    | "entregables"
+    | "consulta"
+    | "seguimiento";
   pageTitle?: string;
   children?: ReactNode;
 }) {
@@ -238,7 +241,70 @@ export function RoleDashboardShell({
                 </>
               )}
 
+              {roleKey === "docente" && (
+                <>
+                  <li>
+                    <Link
+                      href="/panel/docente/entregables"
+                      className={`flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold transition ${
+                        activeNav === "entregables"
+                          ? "bg-ue-crimson text-white shadow-sm shadow-ue-crimson/20"
+                          : "text-foreground/75 hover:bg-ue-crimson-soft/70 hover:text-ue-crimson"
+                      }`}
+                    >
+                      <FilePlus2
+                        className={`h-4 w-4 ${
+                          activeNav === "entregables"
+                            ? "text-ue-gold"
+                            : "text-ue-crimson/70"
+                        }`}
+                      />
+                      Generación de Entregables
+                    </Link>
+                  </li>
+                  <li>
+                    <Link
+                      href="/panel/docente/consulta"
+                      className={`flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold transition ${
+                        activeNav === "consulta"
+                          ? "bg-ue-crimson text-white shadow-sm shadow-ue-crimson/20"
+                          : "text-foreground/75 hover:bg-ue-crimson-soft/70 hover:text-ue-crimson"
+                      }`}
+                    >
+                      <BookOpen
+                        className={`h-4 w-4 ${
+                          activeNav === "consulta"
+                            ? "text-ue-gold"
+                            : "text-ue-crimson/70"
+                        }`}
+                      />
+                      Consulta Académica
+                    </Link>
+                  </li>
+                  <li>
+                    <Link
+                      href="/panel/docente/seguimiento"
+                      className={`flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold transition ${
+                        activeNav === "seguimiento"
+                          ? "bg-ue-crimson text-white shadow-sm shadow-ue-crimson/20"
+                          : "text-foreground/75 hover:bg-ue-crimson-soft/70 hover:text-ue-crimson"
+                      }`}
+                    >
+                      <HeartHandshake
+                        className={`h-4 w-4 ${
+                          activeNav === "seguimiento"
+                            ? "text-ue-gold"
+                            : "text-ue-crimson/70"
+                        }`}
+                      />
+                      Seguimiento Estudiantil
+                    </Link>
+                  </li>
+                </>
+              )}
+
               {roleKey !== "rector" &&
+                roleKey !== "docente" &&
                 config.modules.map((mod) => {
                   const Icon = ICON_MAP[mod.iconName];
                   return (
