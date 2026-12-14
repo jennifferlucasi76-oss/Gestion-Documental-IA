@@ -88,6 +88,8 @@ export interface ExtractedEntity {
 }
 
 export interface DocumentAiAnalysis {
+  isValidInstitutionalDocument: boolean;
+  rejectionReason: string | null;
   documentTypeId: string | null;
   documentTypeName: string;
   defaultAccessLevel: "publico" | "interno" | "confidencial";
@@ -126,6 +128,7 @@ export async function analyzeDocumentWithAI(params: {
   fileName: string;
   text: string;
   documentTypes: DocumentTypeOption[];
+  allowAcademicDeliverables?: boolean;
 }): Promise<DocumentAiAnalysis> {
   const apiKey = getOpenAiKey();
   const excerpt = params.text.slice(0, 12000);
@@ -136,10 +139,23 @@ export async function analyzeDocumentWithAI(params: {
     )
     .join("\n");
 
-  const systemPrompt = `Eres un motor de Procesamiento de Lenguaje Natural (PLN) y clasificación documental para la Unidad Educativa San José (Guayaquil, Ecuador).
-Debes analizar el texto de un documento institucional y devolver EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
+  const allowedNamesList = params.documentTypes.map((dt) => dt.name).join(", ");
+  const academicRule = params.allowAcademicDeliverables
+    ? "\n- ADICIONALMENTE, como proviene del módulo de Entregables Docentes, TAMBIÉN son válidos documentos académicos escolares como: Planificación Microcurricular, Registro de Calificaciones y Acta Parcial de una unidad educativa."
+    : "";
+
+  const systemPrompt = `Eres un motor estricto de validación, Procesamiento de Lenguaje Natural (PLN) y clasificación documental para la Unidad Educativa San José (Guayaquil, Ecuador).
+
+REGLA ESTRICTA DE ADMISIÓN:
+Debes evaluar primero si el archivo realmente corresponde a uno de los tipos documentales institucionales/educativos permitidos (${allowedNamesList}).${academicRule}
+- RECHAZA (devuelve "isValidInstitutionalDocument": false, "documentTypeName": "NO_VALIDO", "confidenceScore": 0.0) cualquier documento ajeno, informal o que NO corresponda a esos formatos documentales institucionales: por ejemplo prácticas de laboratorio técnico/redes/programación, recetas de cocina, cuentos, novelas, tareas estudiantiles genéricas, artículos de noticias, currículums personales, facturas comerciales, manuales de software o textos sin estructura documental institucional.
+- ACEPTA ("isValidInstitutionalDocument": true) únicamente si su contenido y estructura corresponden genuinamente a uno de los tipos documentales permitidos.
+
+Devuelve EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
 {
-  "documentTypeName": "Nombre EXACTO de uno de los tipos documentales permitidos",
+  "isValidInstitutionalDocument": true o false,
+  "rejectionReason": "Si isValidInstitutionalDocument es false, explica en 1 o 2 oraciones claras en español por qué fue rechazado (indicando de qué trata el archivo y que no corresponde a los tipos permitidos). Si es true, devuelve null.",
+  "documentTypeName": "Nombre EXACTO de uno de los tipos documentales permitidos, o 'NO_VALIDO' si fue rechazado",
   "confidenceScore": 0.0 a 1.0,
   "classificationReason": "Explicación breve en español de por qué corresponde a esa categoría",
   "suggestedTitle": "Título claro y formal del documento (máximo 120 caracteres)",
@@ -206,13 +222,28 @@ ${catalogDescription}`;
     params.documentTypes.find((dt) =>
       normalizeLabel(rawTypeName).includes(normalizeLabel(dt.name))
     ) ??
-    params.documentTypes[0] ??
     null;
 
   const rawConfidence = Number(parsed.confidenceScore);
   const confidenceScore = Number.isFinite(rawConfidence)
     ? Math.min(1, Math.max(0, Number(rawConfidence.toFixed(3))))
-    : 0.75;
+    : 0;
+
+  const explicitlyInvalid =
+    parsed.isValidInstitutionalDocument === false ||
+    normalizeLabel(rawTypeName) === "no_valido" ||
+    normalizeLabel(rawTypeName) === "no valido" ||
+    (!matchedType && !params.allowAcademicDeliverables) ||
+    confidenceScore < 0.55;
+
+  const isValidInstitutionalDocument = !explicitlyInvalid;
+  const effectiveType = matchedType ?? params.documentTypes[0] ?? null;
+
+  const rejectionReason = isValidInstitutionalDocument
+    ? null
+    : (typeof parsed.rejectionReason === "string" && parsed.rejectionReason.trim()
+        ? parsed.rejectionReason.trim()
+        : `El archivo "${params.fileName}" no corresponde a ninguno de los tipos documentales institucionales permitidos (${allowedNamesList}).`);
 
   const keywords = Array.isArray(parsed.keywords)
     ? parsed.keywords
@@ -235,9 +266,13 @@ ${catalogDescription}`;
   const fallbackTitle = params.fileName.replace(/\.(pdf|docx)$/i, "").replace(/[_-]+/g, " ");
 
   return {
-    documentTypeId: matchedType?.id ?? null,
-    documentTypeName: matchedType?.name ?? (rawTypeName || "Sin clasificar"),
-    defaultAccessLevel: matchedType?.default_access_level ?? "interno",
+    isValidInstitutionalDocument,
+    rejectionReason,
+    documentTypeId: isValidInstitutionalDocument ? (effectiveType?.id ?? null) : null,
+    documentTypeName: isValidInstitutionalDocument
+      ? (effectiveType?.name ?? (rawTypeName || "Sin clasificar"))
+      : "No válido",
+    defaultAccessLevel: effectiveType?.default_access_level ?? "interno",
     confidenceScore,
     classificationReason:
       String(parsed.classificationReason ?? "").trim() ||

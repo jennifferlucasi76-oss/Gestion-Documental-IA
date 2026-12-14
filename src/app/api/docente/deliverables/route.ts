@@ -193,19 +193,38 @@ export async function POST(request: NextRequest) {
   const documentTypes = docTypesData as DocumentTypeOption[];
 
   let analysis;
-  let embeddings: number[][];
   try {
-    [analysis, embeddings] = await Promise.all([
-      analyzeDocumentWithAI({
-        fileName: file.name,
-        text: extractedText,
-        documentTypes,
-      }),
-      generateEmbeddings(chunks),
-    ]);
+    analysis = await analyzeDocumentWithAI({
+      fileName: file.name,
+      text: extractedText,
+      documentTypes,
+      allowAcademicDeliverables: true,
+    });
   } catch (err) {
     const msg =
       err instanceof Error ? err.message : "Error analizando el entregable con IA.";
+    return NextResponse.json({ error: msg }, { status: 502 });
+  }
+
+  if (!analysis.isValidInstitutionalDocument) {
+    return NextResponse.json(
+      {
+        error: `Entregable rechazado: ${
+          analysis.rejectionReason ||
+          "El archivo no corresponde a una planificación microcurricular, registro de calificaciones, acta parcial ni documento institucional válido."
+        }`,
+        rejected: true,
+      },
+      { status: 422 }
+    );
+  }
+
+  let embeddings: number[][];
+  try {
+    embeddings = await generateEmbeddings(chunks);
+  } catch (err) {
+    const msg =
+      err instanceof Error ? err.message : "Error generando embeddings vectoriales.";
     return NextResponse.json({ error: msg }, { status: 502 });
   }
 

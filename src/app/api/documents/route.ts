@@ -183,21 +183,41 @@ export async function POST(request: NextRequest) {
 
   const documentTypes = docTypesData as DocumentTypeOption[];
 
-  // Ejecutar clasificación/PLN y embeddings 768D en paralelo con OpenAI
+  // 1. Validar y clasificar el documento con IA antes de vectorizar o guardar
   let analysis;
-  let embeddings: number[][];
   try {
-    [analysis, embeddings] = await Promise.all([
-      analyzeDocumentWithAI({
-        fileName: file.name,
-        text: extractedText,
-        documentTypes,
-      }),
-      generateEmbeddings(chunks),
-    ]);
+    analysis = await analyzeDocumentWithAI({
+      fileName: file.name,
+      text: extractedText,
+      documentTypes,
+      allowAcademicDeliverables: false,
+    });
   } catch (err) {
     const msg =
       err instanceof Error ? err.message : "Error al procesar el documento con IA.";
+    return NextResponse.json({ error: msg }, { status: 502 });
+  }
+
+  if (!analysis.isValidInstitutionalDocument) {
+    return NextResponse.json(
+      {
+        error: `Documento rechazado: ${
+          analysis.rejectionReason ||
+          "El archivo no corresponde a ninguno de los tipos documentales institucionales permitidos (Oficio, Memorando, Circular, Acta, Certificado, Resolución o Solicitud)."
+        }`,
+        rejected: true,
+      },
+      { status: 422 }
+    );
+  }
+
+  // 2. Generar embeddings 768D únicamente para documentos institucionales válidos
+  let embeddings: number[][];
+  try {
+    embeddings = await generateEmbeddings(chunks);
+  } catch (err) {
+    const msg =
+      err instanceof Error ? err.message : "Error generando embeddings vectoriales.";
     return NextResponse.json({ error: msg }, { status: 502 });
   }
 
