@@ -65,7 +65,10 @@ export function RoleDashboardShell({
     | "seguimiento"
     | "revision"
     | "consolidados"
-    | "conocimiento";
+    | "conocimiento"
+    | "ingesta"
+    | "clasificacion"
+    | "despacho";
   pageTitle?: string;
   children?: ReactNode;
 }) {
@@ -368,25 +371,67 @@ export function RoleDashboardShell({
                 </>
               )}
 
-              {roleKey !== "rector" &&
-                roleKey !== "docente" &&
-                roleKey !== "coordinador" &&
-                config.modules.map((mod) => {
-                  const Icon = ICON_MAP[mod.iconName];
-                  return (
-                    <li key={mod.id}>
-                      <div className="flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-sm text-foreground/70">
-                        <span className="flex min-w-0 items-center gap-2.5">
-                          <Icon className="h-4 w-4 shrink-0 text-ue-crimson/70" />
-                          <span className="truncate">{mod.title}</span>
-                        </span>
-                        <span className="shrink-0 rounded-md bg-ue-crimson-soft px-1.5 py-0.5 text-[10px] font-medium text-ue-crimson">
-                          Pronto
-                        </span>
-                      </div>
-                    </li>
-                  );
-                })}
+              {roleKey === "secretaria" && (
+                <>
+                  <li>
+                    <Link
+                      href="/panel/secretaria/ingesta"
+                      className={`flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold transition ${
+                        activeNav === "ingesta"
+                          ? "bg-ue-crimson text-white shadow-sm shadow-ue-crimson/20"
+                          : "text-foreground/75 hover:bg-ue-crimson-soft/70 hover:text-ue-crimson"
+                      }`}
+                    >
+                      <Upload
+                        className={`h-4 w-4 ${
+                          activeNav === "ingesta"
+                            ? "text-ue-gold"
+                            : "text-ue-crimson/70"
+                        }`}
+                      />
+                      Ingreso y Digitalización
+                    </Link>
+                  </li>
+                  <li>
+                    <Link
+                      href="/panel/secretaria/clasificacion"
+                      className={`flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold transition ${
+                        activeNav === "clasificacion"
+                          ? "bg-ue-crimson text-white shadow-sm shadow-ue-crimson/20"
+                          : "text-foreground/75 hover:bg-ue-crimson-soft/70 hover:text-ue-crimson"
+                      }`}
+                    >
+                      <Sparkles
+                        className={`h-4 w-4 ${
+                          activeNav === "clasificacion"
+                            ? "text-ue-gold"
+                            : "text-ue-crimson/70"
+                        }`}
+                      />
+                      Clasificación Asistida IA
+                    </Link>
+                  </li>
+                  <li>
+                    <Link
+                      href="/panel/secretaria/despacho"
+                      className={`flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold transition ${
+                        activeNav === "despacho"
+                          ? "bg-ue-crimson text-white shadow-sm shadow-ue-crimson/20"
+                          : "text-foreground/75 hover:bg-ue-crimson-soft/70 hover:text-ue-crimson"
+                      }`}
+                    >
+                      <Search
+                        className={`h-4 w-4 ${
+                          activeNav === "despacho"
+                            ? "text-ue-gold"
+                            : "text-ue-crimson/70"
+                        }`}
+                      />
+                      Búsqueda y Despacho
+                    </Link>
+                  </li>
+                </>
+              )}
             </ul>
           </div>
         </nav>
