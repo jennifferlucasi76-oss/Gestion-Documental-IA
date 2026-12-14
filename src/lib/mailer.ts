@@ -3,10 +3,10 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import nodemailer from "nodemailer";
 
-const DEFAULT_SMTP_USER = "jennifferlucasi76@gmail.com";
+const DEFAULT_FROM_EMAIL = "jennifferlucasi76@gmail.com";
 
 export function isMailerConfigured(): boolean {
-  return Boolean(process.env.SMTP_PASS);
+  return Boolean(process.env.SMTP_PASS?.trim());
 }
 
 export async function sendPasswordResetEmail(params: {
@@ -15,19 +15,33 @@ export async function sendPasswordResetEmail(params: {
   identification: string;
   resetUrl: string;
 }): Promise<void> {
-  const smtpUser = process.env.SMTP_USER || DEFAULT_SMTP_USER;
-  const smtpPass = process.env.SMTP_PASS;
+  const smtpPass = process.env.SMTP_PASS?.trim();
+  const smtpUser = (process.env.SMTP_USER?.trim() || DEFAULT_FROM_EMAIL);
+  const smtpFrom = (process.env.SMTP_FROM?.trim() || DEFAULT_FROM_EMAIL);
 
   if (!smtpPass) {
     throw new Error(
-      "El envío de correos aún no está activado: falta configurar SMTP_PASS (contraseña de aplicación de Gmail) en el servidor."
+      "El envío de correos aún no está activado: falta configurar las credenciales SMTP (SMTP_PASS) en el servidor."
     );
   }
 
+  const isBrevo =
+    smtpUser.includes("smtp-brevo.com") ||
+    smtpPass.startsWith("xsmtpsib-") ||
+    process.env.SMTP_HOST?.includes("brevo.com");
+
+  const smtpHost =
+    process.env.SMTP_HOST?.trim() ||
+    (isBrevo ? "smtp-relay.brevo.com" : "smtp.gmail.com");
+
+  const smtpPort = Number(
+    process.env.SMTP_PORT?.trim() || (isBrevo ? "587" : "465")
+  );
+
   const transporter = nodemailer.createTransport({
-    host: "smtp.gmail.com",
-    port: 465,
-    secure: true,
+    host: smtpHost,
+    port: smtpPort,
+    secure: smtpPort === 465,
     auth: {
       user: smtpUser,
       pass: smtpPass,
@@ -156,7 +170,8 @@ export async function sendPasswordResetEmail(params: {
 </html>`;
 
   await transporter.sendMail({
-    from: `"Unidad Educativa San José - SGDI-IA" <${smtpUser}>`,
+    from: `"Unidad Educativa San José - SGDI-IA" <${smtpFrom}>`,
+    replyTo: smtpFrom,
     to: params.to,
     subject: "Recuperación de contraseña (válido por 10 min) — UE San José",
     text: `Hola ${params.fullName} (C.I. ${params.identification}),\n\nSolicitaste restablecer tu contraseña en el Sistema de Gestión Documental de la Unidad Educativa San José.\n\nAbre este enlace de un solo uso (válido por 10 minutos):\n${params.resetUrl}\n\nSi no solicitaste este cambio, ignora este mensaje.`,

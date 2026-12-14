@@ -60,7 +60,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       {
         error:
-          "El servicio de correo (Gmail SMTP) aún no tiene configurada la contraseña de aplicación (SMTP_PASS) en el servidor.",
+          "El servicio de correo SMTP aún no tiene configurada la clave (SMTP_PASS) en el servidor.",
       },
       { status: 503 }
     );
