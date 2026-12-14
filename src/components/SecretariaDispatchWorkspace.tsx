@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Download,
   Loader2,
+  Mail,
   Search,
   Send,
   Sparkles,
@@ -23,6 +24,13 @@ export interface DispatchableDocOption {
   fileName: string;
   categoryName: string;
   accessLevel: string;
+}
+
+export interface InternalStaffOption {
+  id: string;
+  fullName: string;
+  roleLabel: string;
+  email: string;
 }
 
 interface SemanticMatch {
@@ -60,10 +68,12 @@ function formatDate(iso: string): string {
 export function SecretariaDispatchWorkspace({
   initialDispatches,
   documents,
+  internalStaff,
   aiConfigured,
 }: {
   initialDispatches: DispatchRecord[];
   documents: DispatchableDocOption[];
+  internalStaff: InternalStaffOption[];
   aiConfigured: boolean;
 }) {
   const [dispatches, setDispatches] =
@@ -83,16 +93,30 @@ export function SecretariaDispatchWorkspace({
     documents[0]?.id ?? ""
   );
   const [requestType, setRequestType] =
-    useState<DispatchRequestType>("interna");
+    useState<DispatchRequestType>("externa");
+  const [selectedStaffId, setSelectedStaffId] = useState<string>("");
   const [requesterName, setRequesterName] = useState("");
   const [requesterEntity, setRequesterEntity] = useState("");
   const [deliveryChannel, setDeliveryChannel] =
     useState<DispatchDeliveryChannel>("correo");
+  const [recipientEmail, setRecipientEmail] = useState("");
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [dispatchError, setDispatchError] = useState<string | null>(null);
   const [dispatchSuccess, setDispatchSuccess] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  function handleSelectInternalStaff(staffId: string) {
+    setSelectedStaffId(staffId);
+    const found = internalStaff.find((s) => s.id === staffId);
+    if (found) {
+      setRequesterName(found.fullName);
+      setRequesterEntity(found.roleLabel);
+      if (found.email) {
+        setRecipientEmail(found.email);
+      }
+    }
+  }
 
   async function handleSemanticSearch(e: FormEvent) {
     e.preventDefault();
@@ -142,12 +166,14 @@ export function SecretariaDispatchWorkspace({
           requesterName,
           requesterEntity,
           deliveryChannel,
+          recipientEmail: deliveryChannel === "correo" ? recipientEmail : "",
           notes,
         }),
       });
       const payload = (await res.json()) as {
         ok?: boolean;
         dispatch?: DispatchRecord;
+        emailSent?: boolean;
         error?: string;
       };
       if (!res.ok || !payload.dispatch) {
@@ -156,11 +182,15 @@ export function SecretariaDispatchWorkspace({
         );
       } else {
         setDispatches((prev) => [payload.dispatch!, ...prev]);
+        setSelectedStaffId("");
         setRequesterName("");
         setRequesterEntity("");
+        setRecipientEmail("");
         setNotes("");
         setDispatchSuccess(
-          `Despacho ${payload.dispatch.code} registrado y auditado para "${payload.dispatch.documentTitle}".`
+          payload.emailSent
+            ? `Despacho ${payload.dispatch.code} enviado por correo a ${payload.dispatch.recipientEmail} con el archivo adjunto e integridad SHA-256 verificada.`
+            : `Despacho ${payload.dispatch.code} registrado y auditado para "${payload.dispatch.documentTitle}".`
         );
       }
     } catch {
@@ -369,15 +399,17 @@ export function SecretariaDispatchWorkspace({
                 </label>
                 <select
                   value={requestType}
-                  onChange={(e) =>
-                    setRequestType(e.target.value as DispatchRequestType)
-                  }
+                  onChange={(e) => {
+                    const nextType = e.target.value as DispatchRequestType;
+                    setRequestType(nextType);
+                    setSelectedStaffId("");
+                  }}
                   className="mt-1 w-full rounded-xl border border-ue-border bg-background px-3 py-2 text-xs outline-none focus:border-ue-crimson"
                 >
-                  <option value="interna">Solicitud Interna (Colegio)</option>
                   <option value="externa">
                     Solicitud Externa (Representante / MINEDUC)
                   </option>
+                  <option value="interna">Solicitud Interna (Colegio)</option>
                 </select>
               </div>
 
@@ -394,13 +426,38 @@ export function SecretariaDispatchWorkspace({
                   }
                   className="mt-1 w-full rounded-xl border border-ue-border bg-background px-3 py-2 text-xs outline-none focus:border-ue-crimson"
                 >
-                  <option value="correo">Correo Institucional</option>
+                  <option value="correo">
+                    Correo Electrónico (Envío automático con adjunto)
+                  </option>
                   <option value="presencial">Presencial / Impreso</option>
                   <option value="quipux">Oficio / Quipux</option>
                   <option value="sistema">Descarga directa SGDI-IA</option>
                 </select>
               </div>
             </div>
+
+            {requestType === "interna" && internalStaff.length > 0 && (
+              <div>
+                <label className="block text-xs font-semibold text-ue-crimson">
+                  Autocompletar funcionario registrado (opcional)
+                </label>
+                <select
+                  value={selectedStaffId}
+                  onChange={(e) => handleSelectInternalStaff(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-ue-crimson/30 bg-ue-crimson-soft/25 px-3 py-2 text-xs font-medium text-foreground outline-none focus:border-ue-crimson"
+                >
+                  <option value="">
+                    — Seleccionar docente, coordinador o directivo —
+                  </option>
+                  {internalStaff.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.fullName} ({s.roleLabel})
+                      {s.email ? ` • ${s.email}` : ""}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
@@ -413,7 +470,7 @@ export function SecretariaDispatchWorkspace({
                   minLength={3}
                   value={requesterName}
                   onChange={(e) => setRequesterName(e.target.value)}
-                  placeholder="Ej.: Abg. Carlos Mendoza"
+                  placeholder="Ej.: Sra. Verónica Quintero / Abg. Mendoza"
                   className="mt-1 w-full rounded-xl border border-ue-border bg-background px-3 py-2 text-xs outline-none focus:border-ue-crimson"
                 />
               </div>
@@ -428,11 +485,35 @@ export function SecretariaDispatchWorkspace({
                   minLength={2}
                   value={requesterEntity}
                   onChange={(e) => setRequesterEntity(e.target.value)}
-                  placeholder="Ej.: Distrito 09D03 / Representante Legal"
+                  placeholder="Ej.: Representante Legal / Distrito 09D03"
                   className="mt-1 w-full rounded-xl border border-ue-border bg-background px-3 py-2 text-xs outline-none focus:border-ue-crimson"
                 />
               </div>
             </div>
+
+            {deliveryChannel === "correo" && (
+              <div>
+                <label className="block text-xs font-semibold text-foreground/75">
+                  Correo Electrónico del Destinatario *
+                </label>
+                <div className="relative mt-1">
+                  <Mail className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ue-crimson" />
+                  <input
+                    type="email"
+                    required
+                    value={recipientEmail}
+                    onChange={(e) => setRecipientEmail(e.target.value)}
+                    placeholder="Ej.: representante@gmail.com (no requiere estar registrado)"
+                    className="w-full rounded-xl border border-ue-border bg-background py-2 pl-9 pr-3 text-xs text-foreground outline-none focus:border-ue-crimson"
+                  />
+                </div>
+                <p className="mt-1 text-[11px] text-ue-gray">
+                  El sistema verificará la integridad <strong>SHA-256</strong> y
+                  enviará el documento adjunto con el escudo oficial de la UE
+                  San José.
+                </p>
+              </div>
+            )}
 
             <div>
               <label className="block text-xs font-semibold text-foreground/75">
@@ -468,10 +549,18 @@ export function SecretariaDispatchWorkspace({
             >
               {submitting ? (
                 <Loader2 className="h-4 w-4 animate-spin text-ue-gold" />
+              ) : deliveryChannel === "correo" ? (
+                <Mail className="h-4 w-4 text-ue-gold" />
               ) : (
                 <Send className="h-4 w-4 text-ue-gold" />
               )}
-              Registrar Despacho Oficial
+              {submitting
+                ? deliveryChannel === "correo"
+                  ? "Verificando SHA-256 y enviando correo..."
+                  : "Registrando despacho..."
+                : deliveryChannel === "correo"
+                  ? "Despachar y Enviar por Correo"
+                  : "Registrar Despacho Oficial"}
             </button>
           </form>
         </div>
@@ -582,7 +671,13 @@ export function SecretariaDispatchWorkspace({
                       </a>
                     </td>
                     <td className="py-2.5 pr-3 text-foreground/75">
-                      {CHANNEL_LABEL[d.deliveryChannel]}
+                      <p>{CHANNEL_LABEL[d.deliveryChannel]}</p>
+                      {d.recipientEmail && (
+                        <p className="font-mono text-[10px] text-emerald-700">
+                          {d.emailSent ? "✓ " : ""}
+                          {d.recipientEmail}
+                        </p>
+                      )}
                     </td>
                     <td className="py-2.5 pr-3 whitespace-nowrap font-mono text-[11px] text-ue-gray">
                       {formatDate(d.dispatchedAt)}

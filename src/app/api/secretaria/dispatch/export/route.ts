@@ -58,15 +58,16 @@ export async function GET() {
     { width: 18 },
     { width: 20 },
     { width: 14 },
+    { width: 24 },
+    { width: 24 },
     { width: 26 },
-    { width: 26 },
-    { width: 34 },
+    { width: 32 },
+    { width: 20 },
     { width: 22 },
-    { width: 22 },
-    { width: 34 },
+    { width: 32 },
   ];
 
-  sheet.mergeCells("A1:I1");
+  sheet.mergeCells("A1:J1");
   const t = sheet.getCell("A1");
   t.value =
     "UNIDAD EDUCATIVA SAN JOSÉ — REGISTRO OFICIAL DE DESPACHOS DOCUMENTALES (SECRETARÍA)";
@@ -74,7 +75,7 @@ export async function GET() {
   t.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF981018" } };
   sheet.getRow(1).height = 28;
 
-  sheet.mergeCells("A2:I2");
+  sheet.mergeCells("A2:J2");
   const s = sheet.getCell("A2");
   s.value = `Generado el ${formatDateEc(new Date().toISOString())} por ${profile.full_name} • Control de entregas internas y externas`;
   s.font = { name: "Calibri", size: 9.5, italic: true, color: { argb: "FF594300" } };
@@ -89,6 +90,7 @@ export async function GET() {
     "Tipo",
     "Solicitante",
     "Dependencia / Entidad",
+    "Correo Destinatario",
     "Documento Despachado",
     "Canal Entrega",
     "Atendido Por",
@@ -109,6 +111,7 @@ export async function GET() {
       d.requestType === "interna" ? "Interna" : "Externa",
       d.requesterName,
       d.requesterEntity,
+      d.recipientEmail || "—",
       `${d.documentTitle} (${d.fileName})`,
       CHANNEL_LABEL[d.deliveryChannel] ?? d.deliveryChannel,
       d.dispatchedBy,

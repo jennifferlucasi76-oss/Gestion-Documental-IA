@@ -172,8 +172,7 @@ export function SemanticSearchWorkspace({
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  const canIngestInstitutional =
-    userRole === "rector" || userRole === "secretaria";
+  const canIngestInstitutional = userRole === "rector";
   const canAssignConfidential =
     userRole === "rector" || userRole === "secretaria";
   const canDeleteDocuments =
@@ -496,8 +495,19 @@ export function SemanticSearchWorkspace({
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-600/20 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
                 <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
-                Solo consulta (RLS: Público e Interno)
+                {userRole === "secretaria"
+                  ? "RLS: Acceso Completo"
+                  : "Solo consulta (RLS: Público e Interno)"}
               </span>
+              {userRole === "secretaria" && (
+                <Link
+                  href="/panel/secretaria/ingesta"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-ue-crimson px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-ue-crimson-dark"
+                >
+                  <Upload className="h-3.5 w-3.5 text-ue-gold" />
+                  Ir a Ingreso y Digitalización
+                </Link>
+              )}
               {userRole === "docente" && (
                 <Link
                   href="/panel/docente/entregables"

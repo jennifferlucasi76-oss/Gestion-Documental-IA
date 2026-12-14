@@ -29,6 +29,8 @@ export interface DispatchRecord {
   requestType: DispatchRequestType;
   requesterName: string;
   requesterEntity: string;
+  recipientEmail?: string | null;
+  emailSent?: boolean;
   deliveryChannel: DispatchDeliveryChannel;
   notes: string;
   dispatchedBy: string;

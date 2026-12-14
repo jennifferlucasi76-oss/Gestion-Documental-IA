@@ -179,3 +179,170 @@ export async function sendPasswordResetEmail(params: {
     attachments,
   });
 }
+
+export async function sendDispatchedDocumentEmail(params: {
+  to: string;
+  dispatchCode: string;
+  requesterName: string;
+  requesterEntity: string;
+  requestType: "interna" | "externa";
+  documentTitle: string;
+  fileName: string;
+  fileBuffer: Buffer;
+  fileMimeType: string;
+  sha256Hash: string;
+  dispatchedBy: string;
+  notes?: string;
+}): Promise<void> {
+  const smtpPass = process.env.SMTP_PASS?.trim();
+  const smtpUser = process.env.SMTP_USER?.trim() || DEFAULT_FROM_EMAIL;
+  const smtpFrom = process.env.SMTP_FROM?.trim() || DEFAULT_FROM_EMAIL;
+
+  if (!smtpPass) {
+    throw new Error(
+      "El envío de correos SMTP no está configurado en el servidor (falta SMTP_PASS)."
+    );
+  }
+
+  const isBrevo =
+    smtpUser.includes("smtp-brevo.com") ||
+    smtpPass.startsWith("xsmtpsib-") ||
+    process.env.SMTP_HOST?.includes("brevo.com");
+
+  const smtpHost =
+    process.env.SMTP_HOST?.trim() ||
+    (isBrevo ? "smtp-relay.brevo.com" : "smtp.gmail.com");
+  const smtpPort = Number(
+    process.env.SMTP_PORT?.trim() || (isBrevo ? "587" : "465")
+  );
+
+  const transporter = nodemailer.createTransport({
+    host: smtpHost,
+    port: smtpPort,
+    secure: smtpPort === 465,
+    auth: {
+      user: smtpUser,
+      pass: smtpPass,
+    },
+  });
+
+  const attachments: Array<{
+    filename: string;
+    content: Buffer;
+    contentType?: string;
+    cid?: string;
+  }> = [];
+
+  let hasLogo = false;
+  try {
+    const logoPath = path.join(process.cwd(), "public", "logo-ue-sanjose.png");
+    const logoBuffer = await readFile(logoPath);
+    attachments.push({
+      filename: "logo-ue-sanjose.png",
+      content: logoBuffer,
+      cid: "logo-ue-sanjose",
+    });
+    hasLogo = true;
+  } catch {
+    hasLogo = false;
+  }
+
+  attachments.push({
+    filename: params.fileName,
+    content: params.fileBuffer,
+    contentType: params.fileMimeType,
+  });
+
+  const safe = (v: string) => v.replace(/[<>&"]/g, "");
+  const shortHash = `${params.sha256Hash.slice(0, 16)}...${params.sha256Hash.slice(-12)}`;
+
+  const html = `<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Despacho Documental ${safe(params.dispatchCode)} - UE San José</title>
+  </head>
+  <body style="margin:0;padding:0;background-color:#F6F4F4;font-family:'Segoe UI',Arial,Helvetica,sans-serif;color:#1F1718;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#F6F4F4;padding:30px 16px;">
+      <tr>
+        <td align="center">
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:580px;background-color:#FFFFFF;border-radius:18px;overflow:hidden;border:1px solid #EADCDF;">
+            <tr>
+              <td style="background-color:#981018;padding:14px 28px;text-align:center;">
+                <p style="margin:0;color:#FFFFFF;font-size:12px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;">
+                  Unidad Educativa San José • Secretaría General
+                </p>
+              </td>
+            </tr>
+            <tr>
+              <td style="height:5px;background-color:#F8D000;font-size:0;line-height:0;">&nbsp;</td>
+            </tr>
+            <tr>
+              <td style="padding:26px 32px 10px 32px;text-align:center;">
+                ${
+                  hasLogo
+                    ? `<img src="cid:logo-ue-sanjose" alt="Unidad Educativa San José" width="96" style="display:block;margin:0 auto 12px auto;height:auto;max-width:96px;" />`
+                    : ""
+                }
+                <h1 style="margin:0;color:#981018;font-size:20px;font-weight:700;">
+                  Despacho Documental Oficial
+                </h1>
+                <p style="margin:6px 0 0 0;color:#6B6163;font-size:13px;">
+                  Trámite Nro. <strong>${safe(params.dispatchCode)}</strong> • Solicitud ${
+                    params.requestType === "externa" ? "Externa" : "Interna"
+                  }
+                </p>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:16px 32px 24px 32px;font-size:14px;line-height:1.6;color:#2E2527;">
+                <p style="margin:0 0 12px 0;">
+                  Estimado/a <strong>${safe(params.requesterName)}</strong> (${safe(params.requesterEntity)}),
+                </p>
+                <p style="margin:0 0 16px 0;">
+                  En atención a su solicitud, Secretaría General de la <strong>Unidad Educativa San José</strong> adjunta el documento oficial verificado desde nuestro Sistema de Gestión Documental Inteligente (SGDI-IA):
+                </p>
+                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:14px 0;background-color:#FDF7F7;border:1px solid #EADCDF;border-radius:12px;">
+                  <tr>
+                    <td style="padding:14px 16px;font-size:12.5px;color:#2E2527;line-height:1.6;">
+                      <strong>Documento:</strong> ${safe(params.documentTitle)}<br />
+                      <strong>Archivo adjunto:</strong> ${safe(params.fileName)}<br />
+                      <strong>Código de despacho:</strong> ${safe(params.dispatchCode)}<br />
+                      <strong>Atendido por:</strong> ${safe(params.dispatchedBy)}<br />
+                      <strong>Integridad SHA-256 verificada:</strong> <code style="font-family:monospace;color:#981018;">${shortHash}</code>
+                      ${
+                        params.notes
+                          ? `<br /><strong>Observaciones:</strong> ${safe(params.notes)}`
+                          : ""
+                      }
+                    </td>
+                  </tr>
+                </table>
+                <p style="margin:14px 0 0 0;font-size:12px;color:#6B6163;">
+                  Este documento cuenta con verificación criptográfica SHA-256 confirmada al momento de su emisión.
+                </p>
+              </td>
+            </tr>
+            <tr>
+              <td style="background-color:#FBF9F9;border-top:1px solid #EADCDF;padding:14px 28px;text-align:center;font-size:11.5px;color:#8A8183;">
+                Unidad Educativa San José • Sociedad de Beneficencia de Señoras de Guayaquil<br />
+                Envío automático auditado — SGDI-IA
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>`;
+
+  await transporter.sendMail({
+    from: `"Secretaría General UE San José" <${smtpFrom}>`,
+    replyTo: smtpFrom,
+    to: params.to,
+    subject: `Despacho Oficial ${params.dispatchCode} — ${params.documentTitle}`,
+    text: `Estimado/a ${params.requesterName} (${params.requesterEntity}),\n\nAdjuntamos el documento oficial "${params.documentTitle}" (${params.fileName}) correspondiente al trámite ${params.dispatchCode}.\nIntegridad SHA-256 verificada: ${params.sha256Hash}\n\nSecretaría General — Unidad Educativa San José`,
+    html,
+    attachments,
+  });
+}

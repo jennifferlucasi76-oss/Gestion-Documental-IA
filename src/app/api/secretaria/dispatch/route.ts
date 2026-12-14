@@ -1,6 +1,9 @@
 import crypto from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { computeSha256 } from "@/lib/security";
+import { isMailerConfigured, sendDispatchedDocumentEmail } from "@/lib/mailer";
 import {
   readSecretariaStore,
   writeSecretariaStore,
@@ -8,6 +11,8 @@ import {
   type DispatchRecord,
   type DispatchRequestType,
 } from "@/lib/secretaria-store";
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 function isRequestType(val: string): val is DispatchRequestType {
   return val === "interna" || val === "externa";
@@ -71,6 +76,7 @@ export async function POST(request: NextRequest) {
   const requesterName = String(body.requesterName ?? "").trim().slice(0, 120);
   const requesterEntity = String(body.requesterEntity ?? "").trim().slice(0, 140);
   const deliveryChannel = String(body.deliveryChannel ?? "correo").trim();
+  const recipientEmail = String(body.recipientEmail ?? "").trim().toLowerCase().slice(0, 160);
   const notes = String(body.notes ?? "").trim().slice(0, 500);
 
   if (!documentId || requesterName.length < 3 || requesterEntity.length < 2) {
@@ -90,9 +96,30 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  if (deliveryChannel === "correo") {
+    if (!recipientEmail || !EMAIL_REGEX.test(recipientEmail)) {
+      return NextResponse.json(
+        {
+          error:
+            "Ingresa un correo electrónico válido del destinatario para enviar el documento adjunto.",
+        },
+        { status: 400 }
+      );
+    }
+    if (!isMailerConfigured()) {
+      return NextResponse.json(
+        {
+          error:
+            "El servicio SMTP no está configurado en el servidor para enviar correos.",
+        },
+        { status: 503 }
+      );
+    }
+  }
+
   const { data: doc } = await supabase
     .from("documents")
-    .select("id, title, file_name")
+    .select("id, title, file_name, file_type, storage_path, sha256_hash")
     .eq("id", documentId)
     .maybeSingle();
 
@@ -106,19 +133,86 @@ export async function POST(request: NextRequest) {
   const store = await readSecretariaStore();
   const year = new Date().getUTCFullYear();
   const seq = String(store.dispatches.length + 1).padStart(4, "0");
+  const dispatchCode = `DESP-${year}-${seq}`;
+  const dispatchedBy = profile.full_name || "Secretaría General";
+
+  let emailSent = false;
+
+  if (deliveryChannel === "correo") {
+    // Descargar el archivo real desde Storage, verificar integridad SHA-256 y enviar adjunto
+    const admin = createAdminClient();
+    const { data: blob, error: dlErr } = await admin.storage
+      .from("documentos")
+      .download(doc.storage_path);
+
+    if (dlErr || !blob) {
+      return NextResponse.json(
+        {
+          error: `No se pudo recuperar el archivo original desde Storage para enviarlo: ${
+            dlErr?.message ?? "desconocido"
+          }`,
+        },
+        { status: 500 }
+      );
+    }
+
+    const fileBuffer = Buffer.from(await blob.arrayBuffer());
+    const liveHash = computeSha256(fileBuffer);
+
+    if (liveHash !== doc.sha256_hash) {
+      return NextResponse.json(
+        {
+          error:
+            "Alerta de seguridad: la verificación SHA-256 del archivo no coincide con la huella registrada. Envío bloqueado.",
+        },
+        { status: 409 }
+      );
+    }
+
+    const mimeType =
+      doc.file_type === "pdf"
+        ? "application/pdf"
+        : "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+
+    try {
+      await sendDispatchedDocumentEmail({
+        to: recipientEmail,
+        dispatchCode,
+        requesterName,
+        requesterEntity,
+        requestType,
+        documentTitle: doc.title,
+        fileName: doc.file_name,
+        fileBuffer,
+        fileMimeType: mimeType,
+        sha256Hash: doc.sha256_hash,
+        dispatchedBy,
+        notes,
+      });
+      emailSent = true;
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "No se pudo enviar el correo con el documento adjunto.";
+      return NextResponse.json({ error: msg }, { status: 502 });
+    }
+  }
 
   const dispatch: DispatchRecord = {
     id: crypto.randomUUID(),
-    code: `DESP-${year}-${seq}`,
+    code: dispatchCode,
     documentId: doc.id,
     documentTitle: doc.title,
     fileName: doc.file_name,
     requestType,
     requesterName,
     requesterEntity,
+    recipientEmail: deliveryChannel === "correo" ? recipientEmail : null,
+    emailSent,
     deliveryChannel,
     notes,
-    dispatchedBy: profile.full_name || "Secretaría General",
+    dispatchedBy,
     dispatchedAt: new Date().toISOString(),
   };
 
@@ -136,6 +230,8 @@ export async function POST(request: NextRequest) {
         request_type: requestType,
         requester_name: requesterName,
         requester_entity: requesterEntity,
+        recipient_email: dispatch.recipientEmail,
+        email_sent: emailSent,
         file_name: doc.file_name,
       },
     });
@@ -143,7 +239,7 @@ export async function POST(request: NextRequest) {
     // No bloquear por bitácora
   }
 
-  return NextResponse.json({ ok: true, dispatch }, { status: 201 });
+  return NextResponse.json({ ok: true, dispatch, emailSent }, { status: 201 });
 }
 
 export async function DELETE(request: NextRequest) {
