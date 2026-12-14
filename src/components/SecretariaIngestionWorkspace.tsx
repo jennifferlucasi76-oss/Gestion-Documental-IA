@@ -75,7 +75,10 @@ export function SecretariaIngestionWorkspace({
 }) {
   const [docs, setDocs] = useState<DigitizedDocRow[]>(initialDocs);
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
-  const [accessLevel, setAccessLevel] = useState<string>("");
+  const [accessMode, setAccessMode] = useState<"auto" | "manual">("auto");
+  const [manualAccessLevel, setManualAccessLevel] = useState<
+    "publico" | "interno" | "confidencial"
+  >("interno");
   const [processing, setProcessing] = useState(false);
   const [batchResults, setBatchResults] = useState<BatchFileOutcome[]>([]);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -125,8 +128,8 @@ export function SecretariaIngestionWorkspace({
       try {
         const formData = new FormData();
         formData.append("file", file);
-        if (accessLevel) {
-          formData.append("accessLevel", accessLevel);
+        if (accessMode === "manual") {
+          formData.append("accessLevel", manualAccessLevel);
         }
 
         const res = await fetch("/api/documents", {
@@ -303,26 +306,81 @@ export function SecretariaIngestionWorkspace({
             <div className="flex flex-col justify-between gap-4 lg:col-span-4">
               <div>
                 <label className="block text-xs font-semibold text-foreground/75">
-                  Nivel de Acceso Inicial (RLS)
+                  Asignación de Nivel de Acceso (RLS)
                 </label>
-                <select
-                  value={accessLevel}
-                  disabled={processing}
-                  onChange={(e) => setAccessLevel(e.target.value)}
-                  className="mt-1.5 w-full rounded-xl border border-ue-border bg-background px-3 py-2.5 text-xs font-semibold text-foreground outline-none focus:border-ue-crimson"
-                >
-                  <option value="">Automático según taxonomía IA</option>
-                  <option value="publico">Público (Toda la institución)</option>
-                  <option value="interno">Interno (Docentes y Directivos)</option>
-                  <option value="confidencial">
-                    Confidencial (Solo Rector y Secretaría)
-                  </option>
-                </select>
-                <p className="mt-2 text-[11px] leading-relaxed text-ue-gray">
-                  Secretaría tiene autorización completa para asignar documentos{" "}
-                  <strong>Confidenciales</strong> (actas, expedientes,
-                  certificados).
-                </p>
+
+                <div className="mt-1.5 grid grid-cols-2 gap-1.5 rounded-xl border border-ue-border bg-background p-1">
+                  <button
+                    type="button"
+                    disabled={processing}
+                    onClick={() => setAccessMode("auto")}
+                    className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-bold transition ${
+                      accessMode === "auto"
+                        ? "bg-ue-crimson text-white shadow-sm"
+                        : "text-foreground/70 hover:text-ue-crimson"
+                    }`}
+                  >
+                    <Sparkles
+                      className={`h-3.5 w-3.5 ${
+                        accessMode === "auto"
+                          ? "text-ue-gold"
+                          : "text-ue-crimson/70"
+                      }`}
+                    />
+                    Automático IA
+                  </button>
+                  <button
+                    type="button"
+                    disabled={processing}
+                    onClick={() => setAccessMode("manual")}
+                    className={`rounded-lg px-2.5 py-2 text-xs font-bold transition ${
+                      accessMode === "manual"
+                        ? "bg-ue-crimson text-white shadow-sm"
+                        : "text-foreground/70 hover:text-ue-crimson"
+                    }`}
+                  >
+                    Manual
+                  </button>
+                </div>
+
+                {accessMode === "auto" ? (
+                  <div className="mt-2.5 rounded-xl border border-emerald-600/20 bg-emerald-50/70 p-3 text-[11px] leading-relaxed text-emerald-900">
+                    <strong>Modo Automático IA activo:</strong> la IA leerá cada
+                    archivo y asignará automáticamente su categoría y nivel de
+                    acceso (<em>Público</em>, <em>Interno</em> o{" "}
+                    <em>Confidencial</em>) según la taxonomía institucional.
+                  </div>
+                ) : (
+                  <div className="mt-2.5">
+                    <select
+                      value={manualAccessLevel}
+                      disabled={processing}
+                      onChange={(e) =>
+                        setManualAccessLevel(
+                          e.target.value as
+                            | "publico"
+                            | "interno"
+                            | "confidencial"
+                        )
+                      }
+                      className="w-full rounded-xl border border-ue-border bg-background px-3 py-2.5 text-xs font-semibold text-foreground outline-none focus:border-ue-crimson"
+                    >
+                      <option value="publico">
+                        Público (Toda la institución)
+                      </option>
+                      <option value="interno">
+                        Interno (Docentes y Directivos)
+                      </option>
+                      <option value="confidencial">
+                        Confidencial (Solo Rector y Secretaría)
+                      </option>
+                    </select>
+                    <p className="mt-1.5 text-[11px] text-ue-gray">
+                      Se forzará este nivel de acceso a todos los archivos del
+                      lote actual.
+                    </p>
+                  </div>
+                )}
               </div>
 
               <button
