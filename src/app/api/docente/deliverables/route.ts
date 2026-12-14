@@ -21,6 +21,7 @@ import {
   type AcademicDeliverableRecord,
   type DeliverableType,
 } from "@/lib/academic-store";
+import { convertDocxToInstitutionalPdf } from "@/lib/docx-to-pdf";
 
 const MAX_CHUNKS_PER_DOCUMENT = 40;
 
@@ -128,14 +129,14 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: validation.error }, { status: 400 });
   }
 
-  const buffer = Buffer.from(await file.arrayBuffer());
-  const sha256Hash = computeSha256(buffer);
+  const originalBuffer = Buffer.from(await file.arrayBuffer());
+  const originalSha256 = computeSha256(originalBuffer);
 
-  // Verificar duplicado exacto por SHA-256
+  // Verificar duplicado exacto por SHA-256 sobre el archivo original (si fue PDF)
   const { data: duplicate } = await supabase
     .from("documents")
     .select("id, title, file_name")
-    .eq("sha256_hash", sha256Hash)
+    .eq("sha256_hash", originalSha256)
     .maybeSingle();
 
   if (duplicate) {
@@ -150,7 +151,7 @@ export async function POST(request: NextRequest) {
   // Extraer texto del documento
   let extractedText = "";
   try {
-    const parsed = await extractDocumentText(buffer, validation.fileType);
+    const parsed = await extractDocumentText(originalBuffer, validation.fileType);
     extractedText = parsed.text;
   } catch {
     return NextResponse.json(
@@ -212,17 +213,46 @@ export async function POST(request: NextRequest) {
     customTitle ||
     `${DELIVERABLE_TYPE_LABELS[rawType]} — ${academicArea} (${gradeCourse})`;
 
+  // Si el docente subió Word (.docx), convertirlo automáticamente a PDF institucional sellado
+  let storedBuffer: Buffer = originalBuffer;
+  let storedFileName = file.name;
+  let convertedFromDocx = false;
+
+  if (validation.fileType === "docx") {
+    try {
+      storedBuffer = await convertDocxToInstitutionalPdf({
+        title: finalTitle,
+        originalFileName: file.name,
+        extractedText,
+        deliverableTypeLabel: DELIVERABLE_TYPE_LABELS[rawType],
+        docenteName: profile.full_name || "Docente",
+        docenteIdentification: profile.identification || "—",
+        academicArea,
+        gradeCourse,
+        academicPeriod,
+      });
+      storedFileName = file.name.replace(/\.docx$/i, "") + ".pdf";
+      convertedFromDocx = true;
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "No se pudo convertir el archivo Word (.docx) a PDF.";
+      return NextResponse.json({ error: msg }, { status: 500 });
+    }
+  }
+
+  // Huella SHA-256 calculada sobre el PDF final almacenado (garantiza verificación 100% exacta)
+  const sha256Hash = computeSha256(storedBuffer);
+
   const year = new Date().getUTCFullYear();
-  const safeName = sanitizeFileName(file.name);
+  const safeName = sanitizeFileName(storedFileName);
   const storagePath = `${year}/entregables/${crypto.randomUUID()}-${safeName}`;
 
   const { error: uploadErr } = await supabase.storage
     .from("documentos")
-    .upload(storagePath, buffer, {
-      contentType:
-        validation.fileType === "pdf"
-          ? "application/pdf"
-          : "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    .upload(storagePath, storedBuffer, {
+      contentType: "application/pdf",
       upsert: false,
     });
 
@@ -233,14 +263,14 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  // Los entregables docentes se almacenan como nivel 'interno'
+  // Los entregables docentes se almacenan siempre como PDF institucional nivel 'interno'
   const { data: docRow, error: docErr } = await supabase
     .from("documents")
     .insert({
       title: finalTitle,
-      file_name: file.name,
-      file_type: validation.fileType,
-      file_size_bytes: file.size,
+      file_name: storedFileName,
+      file_type: "pdf",
+      file_size_bytes: storedBuffer.length,
       storage_path: storagePath,
       sha256_hash: sha256Hash,
       document_type_id: analysis.documentTypeId,
@@ -321,8 +351,8 @@ export async function POST(request: NextRequest) {
     id: crypto.randomUUID(),
     documentId: docRow.id,
     title: finalTitle,
-    fileName: file.name,
-    fileType: validation.fileType.toUpperCase(),
+    fileName: storedFileName,
+    fileType: "PDF",
     sha256Hash,
     aiCategory: analysis.documentTypeName,
     aiConfidencePct: Math.round(analysis.confidenceScore * 100),
@@ -351,7 +381,9 @@ export async function POST(request: NextRequest) {
       action: "UPLOAD",
       document_id: docRow.id,
       details: {
-        file_name: file.name,
+        file_name: storedFileName,
+        original_file_name: file.name,
+        converted_docx_to_pdf: convertedFromDocx,
         document_type: analysis.documentTypeName,
         deliverable_type: rawType,
         academic_area: academicArea,
@@ -366,7 +398,7 @@ export async function POST(request: NextRequest) {
   }
 
   return NextResponse.json(
-    { ok: true, deliverable: deliverableRecord, processingMs },
+    { ok: true, deliverable: deliverableRecord, convertedFromDocx, processingMs },
     { status: 201 }
   );
 }

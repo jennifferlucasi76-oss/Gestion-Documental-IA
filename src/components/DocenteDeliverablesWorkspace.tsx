@@ -7,7 +7,6 @@ import {
   Clock,
   Download,
   FilePlus2,
-  FileSpreadsheet,
   FileText,
   Loader2,
   MessageSquare,
@@ -153,6 +152,7 @@ export function DocenteDeliverablesWorkspace({
       const payload = (await res.json()) as {
         ok?: boolean;
         deliverable?: AcademicDeliverableRecord;
+        convertedFromDocx?: boolean;
         processingMs?: number;
         error?: string;
       };
@@ -169,8 +169,11 @@ export function DocenteDeliverablesWorkspace({
         const secs = payload.processingMs
           ? ` en ${(payload.processingMs / 1000).toFixed(1)} s`
           : "";
+        const convNote = payload.convertedFromDocx
+          ? " Convertido automáticamente de Word (.docx) a PDF institucional sellado con SHA-256."
+          : "";
         setSuccessMsg(
-          `Entregable "${payload.deliverable.title}" (v${payload.deliverable.version}) indexado con IA${secs} y enviado a revisión de Coordinación de Área.`
+          `Entregable "${payload.deliverable.title}" (v${payload.deliverable.version}) indexado con IA${secs} y enviado a revisión de Coordinación de Área.${convNote}`
         );
       }
     } catch {
@@ -208,10 +211,11 @@ export function DocenteDeliverablesWorkspace({
             Generación y Entrega de Documentación Docente
           </h2>
           <p className="mt-1 max-w-3xl text-sm text-foreground/65">
-            Descarga las plantillas oficiales de la Unidad Educativa San José y
-            carga tus planificaciones microcurriculares, registros de
-            calificaciones y actas parciales para clasificación automática con IA
-            y revisión del Coordinador de Área.
+            Descarga las plantillas oficiales en <strong>Word (.docx)</strong> de la
+            Unidad Educativa San José, complétalas y súbelas directamente: el
+            sistema <strong>convierte automáticamente tu Word a PDF institucional
+            sellado con SHA-256</strong>, lo clasifica con IA y lo envía a revisión
+            del Coordinador de Área.
           </p>
 
           <div className="mt-4 grid gap-3 sm:grid-cols-3">
@@ -223,11 +227,11 @@ export function DocenteDeliverablesWorkspace({
               >
                 <div className="min-w-0">
                   <p className="flex items-center gap-1.5 text-xs font-bold text-foreground">
-                    <FileSpreadsheet className="h-4 w-4 shrink-0 text-ue-crimson" />
+                    <FileText className="h-4 w-4 shrink-0 text-ue-crimson" />
                     <span className="truncate">{opt.label}</span>
                   </p>
                   <p className="mt-0.5 truncate text-[11px] text-ue-gray">
-                    Plantilla oficial (.xlsx)
+                    Plantilla oficial Word (.docx)
                   </p>
                 </div>
                 <Download className="h-4 w-4 shrink-0 text-ue-crimson" />
@@ -337,7 +341,7 @@ export function DocenteDeliverablesWorkspace({
 
             <div>
               <label className="block text-xs font-semibold text-foreground/75">
-                Archivo del Entregable (.pdf o .docx) *
+                Archivo del Entregable (.docx se convierte a PDF automáticamente, o .pdf) *
               </label>
               <label className="mt-1.5 flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-dashed border-ue-crimson/40 bg-ue-crimson-soft/25 px-3.5 py-2 text-xs transition hover:bg-ue-crimson-soft/50">
                 <span className="flex min-w-0 items-center gap-2 font-medium text-foreground">
