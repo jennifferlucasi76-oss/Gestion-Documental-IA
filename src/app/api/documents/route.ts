@@ -89,6 +89,16 @@ export async function POST(request: NextRequest) {
 
   const userRole = profile?.role ?? "docente";
 
+  if (userRole !== "rector" && userRole !== "secretaria") {
+    return NextResponse.json(
+      {
+        error:
+          "Acceso denegado (Principio de Mínimo Privilegio): solo Secretaría General y Rectorado pueden ingresar documentos institucionales generales. Si eres Docente, carga tus entregables académicos desde 'Generación de Entregables'.",
+      },
+      { status: 403 }
+    );
+  }
+
   let formData: FormData;
   try {
     formData = await request.formData();

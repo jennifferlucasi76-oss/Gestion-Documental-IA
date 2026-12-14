@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type ChangeEvent, type FormEvent } from "react";
+import Link from "next/link";
 import {
   AlertCircle,
   Building2,
@@ -171,6 +172,8 @@ export function SemanticSearchWorkspace({
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
+  const canIngestInstitutional =
+    userRole === "rector" || userRole === "secretaria";
   const canAssignConfidential =
     userRole === "rector" || userRole === "secretaria";
   const canDeleteDocuments =
@@ -456,37 +459,56 @@ export function SemanticSearchWorkspace({
               Motor Inteligente de Recuperación y Clasificación Documental
             </h2>
             <p className="mt-0.5 text-xs text-foreground/65 sm:text-sm">
-              Consulta documentos en lenguaje natural con ranking por relevancia
-              o ingesta archivos `.pdf` y `.docx` con clasificación automática.
+              {canIngestInstitutional
+                ? "Consulta documentos en lenguaje natural con ranking por relevancia o ingesta archivos .pdf y .docx con clasificación automática."
+                : "Consulta documentos institucionales autorizados en lenguaje natural con ranking por relevancia bajo control de acceso RLS."}
             </p>
           </div>
 
-          <div className="inline-grid grid-cols-2 rounded-xl border border-ue-border bg-ue-crimson-soft/60 p-1">
-            <button
-              type="button"
-              onClick={() => setActiveTab("buscar")}
-              className={`flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition sm:text-sm ${
-                activeTab === "buscar"
-                  ? "bg-ue-crimson text-white shadow-sm"
-                  : "text-foreground/75 hover:text-ue-crimson"
-              }`}
-            >
-              <Search className="h-4 w-4" />
-              Búsqueda Semántica
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab("ingestar")}
-              className={`flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition sm:text-sm ${
-                activeTab === "ingestar"
-                  ? "bg-ue-crimson text-white shadow-sm"
-                  : "text-foreground/75 hover:text-ue-crimson"
-              }`}
-            >
-              <Upload className="h-4 w-4" />
-              Cargar Documento IA
-            </button>
-          </div>
+          {canIngestInstitutional ? (
+            <div className="inline-grid grid-cols-2 rounded-xl border border-ue-border bg-ue-crimson-soft/60 p-1">
+              <button
+                type="button"
+                onClick={() => setActiveTab("buscar")}
+                className={`flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition sm:text-sm ${
+                  activeTab === "buscar"
+                    ? "bg-ue-crimson text-white shadow-sm"
+                    : "text-foreground/75 hover:text-ue-crimson"
+                }`}
+              >
+                <Search className="h-4 w-4" />
+                Búsqueda Semántica
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab("ingestar")}
+                className={`flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition sm:text-sm ${
+                  activeTab === "ingestar"
+                    ? "bg-ue-crimson text-white shadow-sm"
+                    : "text-foreground/75 hover:text-ue-crimson"
+                }`}
+              >
+                <Upload className="h-4 w-4" />
+                Cargar Documento IA
+              </button>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-600/20 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
+                <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
+                Solo consulta (RLS: Público e Interno)
+              </span>
+              {userRole === "docente" && (
+                <Link
+                  href="/panel/docente/entregables"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-ue-crimson px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-ue-crimson-dark"
+                >
+                  <Upload className="h-3.5 w-3.5 text-ue-gold" />
+                  Subir Entregables Docentes
+                </Link>
+              )}
+            </div>
+          )}
         </div>
 
         {/* ================================================================= */}

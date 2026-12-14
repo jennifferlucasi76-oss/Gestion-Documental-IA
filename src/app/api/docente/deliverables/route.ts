@@ -199,6 +199,7 @@ export async function POST(request: NextRequest) {
       text: extractedText,
       documentTypes,
       allowAcademicDeliverables: true,
+      strictAcademicDeliverablesOnly: true,
     });
   } catch (err) {
     const msg =
@@ -211,7 +212,7 @@ export async function POST(request: NextRequest) {
       {
         error: `Entregable rechazado: ${
           analysis.rejectionReason ||
-          "El archivo no corresponde a una planificación microcurricular, registro de calificaciones, acta parcial ni documento institucional válido."
+          "Solo se permiten entregables académicos docentes (Planificación Microcurricular, Registro de Calificaciones o Acta Parcial). Los documentos administrativos institucionales corresponden a Secretaría General."
         }`,
         rejected: true,
       },

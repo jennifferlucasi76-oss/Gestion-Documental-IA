@@ -129,6 +129,7 @@ export async function analyzeDocumentWithAI(params: {
   text: string;
   documentTypes: DocumentTypeOption[];
   allowAcademicDeliverables?: boolean;
+  strictAcademicDeliverablesOnly?: boolean;
 }): Promise<DocumentAiAnalysis> {
   const apiKey = getOpenAiKey();
   const excerpt = params.text.slice(0, 12000);
@@ -140,16 +141,24 @@ export async function analyzeDocumentWithAI(params: {
     .join("\n");
 
   const allowedNamesList = params.documentTypes.map((dt) => dt.name).join(", ");
-  const academicRule = params.allowAcademicDeliverables
-    ? "\n- ADICIONALMENTE, como proviene del módulo de Entregables Docentes, TAMBIÉN son válidos documentos académicos escolares como: Planificación Microcurricular, Registro de Calificaciones y Acta Parcial de una unidad educativa."
-    : "";
+  const admissionRuleBlock = params.strictAcademicDeliverablesOnly
+    ? `REGLA ESTRICTA PARA ENTREGABLES DOCENTES (MÍNIMO PRIVILEGIO):
+Este archivo fue subido por un DOCENTE en el módulo de Entregables Académicos.
+- ACEPTA ("isValidInstitutionalDocument": true) ÚNICAMENTE si corresponde genuinamente a uno de los entregables académicos de un docente escolar: Planificación Microcurricular (destrezas, estrategias metodológicas, objetivos de aprendizaje), Registro de Calificaciones (listado/cuadro de notas o aportes estudiantiles) o Acta Parcial de rendimiento académico de curso.
+- RECHAZA ("isValidInstitutionalDocument": false, "documentTypeName": "NO_VALIDO", "confidenceScore": 0.0) cualquier documento administrativo que NO le corresponde emitir a un docente (Oficios externos, Resoluciones Rectorales, Certificados oficiales de Secretaría, Circulares institucionales, Actas de Consejo Ejecutivo, Memorandos directivos) ASÍ COMO cualquier archivo ajeno (recetas, manuales técnicos, prácticas de redes, cuentos, facturas, etc.).
+- Cuando sea un entregable académico docente válido, elige el tipo documental más cercano del catálogo (${allowedNamesList}) en "documentTypeName" y otorga "confidenceScore" >= 0.75.`
+    : `REGLA ESTRICTA DE ADMISIÓN:
+Debes evaluar primero si el archivo realmente corresponde a uno de los tipos documentales institucionales/educativos permitidos (${allowedNamesList}).${
+        params.allowAcademicDeliverables
+          ? "\n- ADICIONALMENTE son válidos documentos académicos escolares como: Planificación Microcurricular, Registro de Calificaciones y Acta Parcial."
+          : ""
+      }
+- RECHAZA (devuelve "isValidInstitutionalDocument": false, "documentTypeName": "NO_VALIDO", "confidenceScore": 0.0) cualquier documento ajeno, informal o que NO corresponda a esos formatos documentales institucionales: por ejemplo prácticas de laboratorio técnico/redes/programación, recetas de cocina, cuentos, novelas, tareas estudiantiles genéricas, artículos de noticias, currículums personales, facturas comerciales, manuales de software o textos sin estructura documental institucional.
+- ACEPTA ("isValidInstitutionalDocument": true) únicamente si su contenido y estructura corresponden genuinamente a uno de los tipos documentales permitidos.`;
 
   const systemPrompt = `Eres un motor estricto de validación, Procesamiento de Lenguaje Natural (PLN) y clasificación documental para la Unidad Educativa San José (Guayaquil, Ecuador).
 
-REGLA ESTRICTA DE ADMISIÓN:
-Debes evaluar primero si el archivo realmente corresponde a uno de los tipos documentales institucionales/educativos permitidos (${allowedNamesList}).${academicRule}
-- RECHAZA (devuelve "isValidInstitutionalDocument": false, "documentTypeName": "NO_VALIDO", "confidenceScore": 0.0) cualquier documento ajeno, informal o que NO corresponda a esos formatos documentales institucionales: por ejemplo prácticas de laboratorio técnico/redes/programación, recetas de cocina, cuentos, novelas, tareas estudiantiles genéricas, artículos de noticias, currículums personales, facturas comerciales, manuales de software o textos sin estructura documental institucional.
-- ACEPTA ("isValidInstitutionalDocument": true) únicamente si su contenido y estructura corresponden genuinamente a uno de los tipos documentales permitidos.
+${admissionRuleBlock}
 
 Devuelve EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
 {
@@ -233,7 +242,9 @@ ${catalogDescription}`;
     parsed.isValidInstitutionalDocument === false ||
     normalizeLabel(rawTypeName) === "no_valido" ||
     normalizeLabel(rawTypeName) === "no valido" ||
-    (!matchedType && !params.allowAcademicDeliverables) ||
+    (!matchedType &&
+      !params.allowAcademicDeliverables &&
+      !params.strictAcademicDeliverablesOnly) ||
     confidenceScore < 0.55;
 
   const isValidInstitutionalDocument = !explicitlyInvalid;
