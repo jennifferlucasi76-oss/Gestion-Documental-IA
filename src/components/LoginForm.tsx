@@ -2,7 +2,15 @@
 
 import { useState, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { AlertCircle, Eye, EyeOff, Loader2 } from "lucide-react";
+import {
+  AlertCircle,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Loader2,
+  Mail,
+} from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import {
   getRoleHomePath,
@@ -20,20 +28,6 @@ function getSafeRedirectPath(rawNext: string | null): string | null {
   return rawNext;
 }
 
-function mapSupabaseAuthError(message: string): string {
-  const lower = message.toLowerCase();
-  if (lower.includes("invalid login credentials")) {
-    return "Credenciales incorrectas. Verifica tu número de identificación y contraseña.";
-  }
-  if (lower.includes("email not confirmed")) {
-    return "Tu cuenta aún no ha sido activada.";
-  }
-  if (lower.includes("rate limit") || lower.includes("too many requests")) {
-    return "Demasiados intentos seguidos. Espera un momento e intenta nuevamente.";
-  }
-  return message;
-}
-
 export function LoginForm({
   supabaseConfigured,
 }: {
@@ -49,9 +43,22 @@ export function LoginForm({
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  // Estado recuperación de contraseña cuando el usuario existe pero la clave no coincide
+  const [canRecover, setCanRecover] = useState(false);
+  const [recoveryMaskedEmail, setRecoveryMaskedEmail] = useState<string | null>(
+    null
+  );
+  const [sendingRecovery, setSendingRecovery] = useState(false);
+  const [recoverySuccess, setRecoverySuccess] = useState<string | null>(null);
+  const [recoveryError, setRecoveryError] = useState<string | null>(null);
+
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setErrorMsg(null);
+    setCanRecover(false);
+    setRecoveryMaskedEmail(null);
+    setRecoverySuccess(null);
+    setRecoveryError(null);
 
     if (!supabaseConfigured) {
       setErrorMsg("El servicio de autenticación no está configurado.");
@@ -75,7 +82,40 @@ export function LoginForm({
       });
 
       if (error) {
-        setErrorMsg(mapSupabaseAuthError(error.message));
+        const lower = error.message.toLowerCase();
+        if (lower.includes("rate limit") || lower.includes("too many requests")) {
+          setErrorMsg(
+            "Demasiados intentos seguidos. Espera un momento e intenta nuevamente."
+          );
+          return;
+        }
+
+        // Distinguir entre usuario inexistente vs contraseña incorrecta
+        try {
+          const checkRes = await fetch("/api/auth/check-identification", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ identification: cleanId }),
+          });
+          const checkData = (await checkRes.json()) as {
+            exists?: boolean;
+            hasEmail?: boolean;
+            maskedEmail?: string | null;
+          };
+
+          if (!checkData.exists) {
+            setErrorMsg("Usuario no registrado.");
+            setCanRecover(false);
+          } else {
+            setErrorMsg("Contraseña incorrecta.");
+            setCanRecover(true);
+            setRecoveryMaskedEmail(checkData.maskedEmail ?? null);
+          }
+        } catch {
+          setErrorMsg(
+            "Credenciales incorrectas. Verifica tu número de identificación y contraseña."
+          );
+        }
         return;
       }
 
@@ -114,18 +154,47 @@ export function LoginForm({
     }
   }
 
+  async function handleRequestRecovery() {
+    const cleanId = identification.trim();
+    if (!cleanId) return;
+
+    setRecoveryError(null);
+    setRecoverySuccess(null);
+    setSendingRecovery(true);
+
+    try {
+      const res = await fetch("/api/auth/request-reset", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ identification: cleanId }),
+      });
+
+      const payload = (await res.json()) as {
+        ok?: boolean;
+        maskedEmail?: string;
+        expiresInMinutes?: number;
+        error?: string;
+      };
+
+      if (!res.ok || !payload.ok) {
+        setRecoveryError(
+          payload.error || "No se pudo enviar el correo de recuperación."
+        );
+        return;
+      }
+
+      setRecoverySuccess(
+        `Enviamos un correo de recuperación a ${payload.maskedEmail}. El enlace es de un solo uso y caduca en ${payload.expiresInMinutes ?? 10} minutos.`
+      );
+    } catch {
+      setRecoveryError("Error de conexión al solicitar el correo de recuperación.");
+    } finally {
+      setSendingRecovery(false);
+    }
+  }
+
   return (
     <div className="w-full">
-      {errorMsg && (
-        <div
-          role="alert"
-          className="mb-4 flex items-start gap-2 rounded-lg border border-ue-crimson/25 bg-ue-crimson-soft px-3 py-2.5 text-xs font-medium text-ue-crimson-dark"
-        >
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-ue-crimson" />
-          <span>{errorMsg}</span>
-        </div>
-      )}
-
       <form onSubmit={handleSubmit} className="space-y-3.5">
         <div>
           <input
@@ -137,7 +206,15 @@ export function LoginForm({
             aria-label="Número de identificación"
             required
             value={identification}
-            onChange={(e) => setIdentification(e.target.value)}
+            onChange={(e) => {
+              setIdentification(e.target.value);
+              if (errorMsg || canRecover) {
+                setErrorMsg(null);
+                setCanRecover(false);
+                setRecoverySuccess(null);
+                setRecoveryError(null);
+              }
+            }}
             placeholder="Número de identificación"
             className="w-full rounded-lg border border-[#D4DCE8] bg-[#EEF3FA] px-3.5 py-2.5 text-sm text-foreground outline-none transition placeholder:text-ue-gray focus:border-ue-crimson focus:bg-white focus:ring-2 focus:ring-ue-crimson/15"
           />
@@ -187,6 +264,71 @@ export function LoginForm({
           )}
         </button>
       </form>
+
+      {/* Mensaje inteligente debajo del formulario */}
+      {errorMsg && (
+        <div
+          role="alert"
+          className="mt-4 flex items-start gap-2 rounded-xl border border-ue-crimson/25 bg-ue-crimson-soft px-3.5 py-2.5 text-xs font-medium text-ue-crimson-dark"
+        >
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-ue-crimson" />
+          <span>{errorMsg}</span>
+        </div>
+      )}
+
+      {/* Opción de recuperación solo cuando el usuario SÍ existe y falló la contraseña */}
+      {canRecover && (
+        <div className="mt-3 rounded-xl border border-ue-gold-dark/30 bg-ue-gold-soft/75 p-3.5 text-center">
+          <p className="text-xs font-medium text-[#594300]">
+            ¿Olvidaste tu contraseña?
+            {recoveryMaskedEmail && (
+              <span className="mt-0.5 block text-[11px] text-[#594300]/80">
+                Enviaremos un enlace temporal (10 min) a{" "}
+                <strong>{recoveryMaskedEmail}</strong>
+              </span>
+            )}
+          </p>
+
+          <button
+            type="button"
+            onClick={handleRequestRecovery}
+            disabled={sendingRecovery}
+            className="mt-2.5 inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-ue-crimson/30 bg-white px-3 py-2 text-xs font-bold text-ue-crimson transition hover:bg-ue-crimson hover:text-white disabled:opacity-60"
+          >
+            {sendingRecovery ? (
+              <>
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                Enviando correo de recuperación...
+              </>
+            ) : (
+              <>
+                <KeyRound className="h-3.5 w-3.5" />
+                Recuperar contraseña
+              </>
+            )}
+          </button>
+
+          {recoverySuccess && (
+            <div
+              role="status"
+              className="mt-3 flex items-start gap-2 rounded-lg border border-emerald-600/25 bg-emerald-50 px-3 py-2 text-left text-xs font-medium text-emerald-800"
+            >
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+              <span>{recoverySuccess}</span>
+            </div>
+          )}
+
+          {recoveryError && (
+            <div
+              role="alert"
+              className="mt-3 flex items-start gap-2 rounded-lg border border-ue-crimson/25 bg-white px-3 py-2 text-left text-xs font-medium text-ue-crimson-dark"
+            >
+              <Mail className="mt-0.5 h-4 w-4 shrink-0 text-ue-crimson" />
+              <span>{recoveryError}</span>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
