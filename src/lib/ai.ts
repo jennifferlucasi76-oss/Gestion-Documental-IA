@@ -265,3 +265,113 @@ ${catalogDescription}`;
         : null,
   };
 }
+
+export interface ExecutiveSummaryMetricsInput {
+  totalDocuments: number;
+  totalStorageBytes: number;
+  pdfCount: number;
+  docxCount: number;
+  avgConfidencePct: number | null;
+  lowConfidenceCount: number;
+  vectorCoveragePct: number;
+  totalChunks: number;
+  duplicateGroupsCount: number;
+  totalUsers: number;
+  securityAdoptionPct: number;
+  totalSearches: number;
+  avgSearchLatencyMs: number | null;
+  byCategory: Array<{ name: string; count: number; avgConfidencePct: number | null }>;
+  byDepartment: Array<{ name: string; count: number }>;
+  byAccessLevel: { publico: number; interno: number; confidencial: number };
+  topKeywords: Array<{ keyword: string; count: number }>;
+}
+
+export interface ExecutiveAiReport {
+  executiveSummary: string;
+  keyFindings: string[];
+  risksAndAlerts: string[];
+  strategicRecommendations: string[];
+  generatedAt: string;
+  model: string;
+}
+
+/**
+ * Genera un consolidado gerencial estructurado para Rectorado basado en estadísticas reales.
+ */
+export async function generateExecutiveAiReport(
+  metrics: ExecutiveSummaryMetricsInput
+): Promise<ExecutiveAiReport> {
+  const apiKey = getOpenAiKey();
+
+  const systemPrompt = `Eres un asesor de Inteligencia Artificial en Gestión Documental y Seguridad de la Información para el Rectorado de la Unidad Educativa San José (Guayaquil, Ecuador).
+Con base en las métricas reales del repositorio SGDI-IA, genera un informe ejecutivo conciso, profesional y en español devolviendo EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
+{
+  "executiveSummary": "Párrafo gerencial de 3 a 4 oraciones sintetizando el estado actual del repositorio, clasificación IA y seguridad.",
+  "keyFindings": ["3 a 4 hallazgos cuantitativos concretos basados estrictamente en los datos provistos"],
+  "risksAndAlerts": ["2 a 3 alertas sobre duplicidad, dispersión, adopción de claves seguras o confianza IA (si todo está óptimo, indícalo claramente)"],
+  "strategicRecommendations": ["3 recomendaciones accionables para el Rectorado y cumplimiento ante el Ministerio de Educación"]
+}
+No inventes cifras que no estén en el JSON de entrada.`;
+
+  const response = await fetch(`${OPENAI_BASE_URL}/chat/completions`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      model: CHAT_MODEL,
+      temperature: 0.2,
+      response_format: { type: "json_object" },
+      messages: [
+        { role: "system", content: systemPrompt },
+        {
+          role: "user",
+          content: `Métricas actuales del sistema SGDI-IA:\n${JSON.stringify(metrics, null, 2)}`,
+        },
+      ],
+    }),
+  });
+
+  if (!response.ok) {
+    const errBody = await response.text().catch(() => "");
+    throw new Error(
+      `Error generando consolidado ejecutivo con OpenAI (${response.status}): ${errBody.slice(0, 200)}`
+    );
+  }
+
+  const payload = (await response.json()) as {
+    choices?: Array<{ message?: { content?: string } }>;
+  };
+
+  const rawContent = payload.choices?.[0]?.message?.content;
+  if (!rawContent) {
+    throw new Error("El modelo de IA devolvió una respuesta vacía.");
+  }
+
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = JSON.parse(rawContent) as Record<string, unknown>;
+  } catch {
+    throw new Error("No se pudo interpretar el informe JSON generado por la IA.");
+  }
+
+  const toStringList = (val: unknown): string[] =>
+    Array.isArray(val)
+      ? val
+          .map((item) => String(item ?? "").trim())
+          .filter((item) => item.length > 0)
+          .slice(0, 6)
+      : [];
+
+  return {
+    executiveSummary:
+      String(parsed.executiveSummary ?? "").trim() ||
+      "Consolidado ejecutivo generado con base en el repositorio documental institucional.",
+    keyFindings: toStringList(parsed.keyFindings),
+    risksAndAlerts: toStringList(parsed.risksAndAlerts),
+    strategicRecommendations: toStringList(parsed.strategicRecommendations),
+    generatedAt: new Date().toISOString(),
+    model: CHAT_MODEL,
+  };
+}
