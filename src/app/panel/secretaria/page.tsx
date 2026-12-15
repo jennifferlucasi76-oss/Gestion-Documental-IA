@@ -109,13 +109,6 @@ async function SecretariaContent() {
                 <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
                 RLS: Acceso Completo
               </span>
-              <Link
-                href="/panel/secretaria/ingesta"
-                className="inline-flex items-center gap-1.5 rounded-xl bg-ue-crimson px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-ue-crimson-dark"
-              >
-                <Upload className="h-3.5 w-3.5 text-ue-gold" />
-                Digitalizar Documentos
-              </Link>
             </div>
           </div>
         </section>

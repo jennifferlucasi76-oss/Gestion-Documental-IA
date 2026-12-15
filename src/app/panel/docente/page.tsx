@@ -9,7 +9,6 @@ import {
   GraduationCap,
   HeartHandshake,
   ShieldCheck,
-  Sparkles,
 } from "lucide-react";
 import { requireRoleAccess } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
@@ -142,13 +141,6 @@ async function DocenteContent() {
                 <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
                 RLS: Público e Interno
               </span>
-              <Link
-                href="/panel/busqueda"
-                className="inline-flex items-center gap-1.5 rounded-xl bg-ue-crimson px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-ue-crimson-dark"
-              >
-                <Sparkles className="h-3.5 w-3.5 text-ue-gold" />
-                Búsqueda Semántica IA
-              </Link>
             </div>
           </div>
 

@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, type ChangeEvent, type FormEvent } from "react";
-import Link from "next/link";
 import {
   AlertCircle,
   Building2,
@@ -511,24 +510,6 @@ export function SemanticSearchWorkspace({
                   ? "RLS: Acceso Completo"
                   : "Solo consulta (RLS: Público e Interno)"}
               </span>
-              {userRole === "secretaria" && (
-                <Link
-                  href="/panel/secretaria/ingesta"
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-ue-crimson px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-ue-crimson-dark"
-                >
-                  <Upload className="h-3.5 w-3.5 text-ue-gold" />
-                  Ir a Ingreso y Digitalización
-                </Link>
-              )}
-              {userRole === "docente" && (
-                <Link
-                  href="/panel/docente/entregables"
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-ue-crimson px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-ue-crimson-dark"
-                >
-                  <Upload className="h-3.5 w-3.5 text-ue-gold" />
-                  Subir Entregables Docentes
-                </Link>
-              )}
             </div>
           )}
         </div>
