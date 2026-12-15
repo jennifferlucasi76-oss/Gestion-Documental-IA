@@ -131,6 +131,13 @@ export async function POST(request: NextRequest) {
     store.academicYears.find((y) => y.id === requestedYearId) ??
     getActiveAcademicYear(store);
 
+  if (!targetYear) {
+    return NextResponse.json(
+      { error: "Crea primero un Año Lectivo antes de importar un archivo Excel." },
+      { status: 400 }
+    );
+  }
+
   // Unicidad solo dentro del año lectivo seleccionado
   const existingInYearMap = new Map<string, StudentDirectoryRecord>();
   for (const s of store.students) {

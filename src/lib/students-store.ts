@@ -173,9 +173,9 @@ export function normalizeShiftInput(raw: string): string | null {
 
 export function getActiveAcademicYear(
   store: StudentsDirectoryStore
-): AcademicYearRecord {
+): AcademicYearRecord | null {
   const active = store.academicYears.find((y) => y.isActive);
-  return active ?? store.academicYears[0] ?? createDefaultAcademicYear();
+  return active ?? store.academicYears[0] ?? null;
 }
 
 export async function verifyDirectoryManagerCaller(): Promise<
@@ -234,34 +234,35 @@ export async function readStudentsStore(): Promise<StudentsDirectoryStore> {
     const text = await data.text();
     const parsed = JSON.parse(text) as Partial<StudentsDirectoryStore>;
 
-    let academicYears = Array.isArray(parsed.academicYears)
-      ? parsed.academicYears.filter((y) => y && typeof y.id === "string" && typeof y.label === "string")
-      : [];
+    const hasExplicitYearsArray = Array.isArray(parsed.academicYears);
+    const academicYears = hasExplicitYearsArray
+      ? parsed.academicYears!.filter(
+          (y) => y && typeof y.id === "string" && typeof y.label === "string"
+        )
+      : [createDefaultAcademicYear()];
 
-    if (academicYears.length === 0) {
-      academicYears = [createDefaultAcademicYear()];
-    }
-
-    if (!academicYears.some((y) => y.isActive)) {
+    if (academicYears.length > 0 && !academicYears.some((y) => y.isActive)) {
       academicYears[0] = { ...academicYears[0], isActive: true };
     }
 
     const validYearIds = new Set(academicYears.map((y) => y.id));
     const fallbackYearId =
-      academicYears.find((y) => y.isActive)?.id ?? academicYears[0].id;
+      academicYears.find((y) => y.isActive)?.id ?? academicYears[0]?.id ?? "";
 
     const rawStudents = Array.isArray(parsed.students) ? parsed.students : [];
-    const students: StudentDirectoryRecord[] = rawStudents.map((s) => ({
-      ...s,
-      academicYearId:
-        s.academicYearId && validYearIds.has(s.academicYearId)
-          ? s.academicYearId
-          : fallbackYearId,
-      status: s.status === "retirado" ? "retirado" : "activo",
-      deletedAt: s.deletedAt ?? null,
-      deletedReason: s.deletedReason ?? null,
-      deletedBy: s.deletedBy ?? null,
-    }));
+    const students: StudentDirectoryRecord[] = rawStudents
+      .filter((s) => validYearIds.size > 0 && (!s.academicYearId || validYearIds.has(s.academicYearId)))
+      .map((s) => ({
+        ...s,
+        academicYearId:
+          s.academicYearId && validYearIds.has(s.academicYearId)
+            ? s.academicYearId
+            : fallbackYearId,
+        status: s.status === "retirado" ? "retirado" : "activo",
+        deletedAt: s.deletedAt ?? null,
+        deletedReason: s.deletedReason ?? null,
+        deletedBy: s.deletedBy ?? null,
+      }));
 
     return { academicYears, students };
   } catch {

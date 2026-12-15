@@ -52,6 +52,13 @@ export async function POST(request: NextRequest) {
     store.academicYears.find((y) => y.id === requestedYearId) ??
     getActiveAcademicYear(store);
 
+  if (!resolvedYear) {
+    return NextResponse.json(
+      { error: "Crea primero un Año Lectivo antes de registrar estudiantes." },
+      { status: 400 }
+    );
+  }
+
   const studentIdNumber = normalizeDigits(body.studentIdNumber);
   const studentName = String(body.studentName ?? "").trim().slice(0, 120);
   const grade = normalizeGradeInput(String(body.grade ?? ""));

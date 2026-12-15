@@ -104,10 +104,11 @@ export function StudentsDirectoryManager({
   const [activeTab, setActiveTab] = useState<"individual" | "bulk">("bulk");
   const [statusView, setStatusView] = useState<"activo" | "retirado">("activo");
 
-  // Modal de Año Lectivo (crear o editar)
+  // Modal de Año Lectivo (crear, editar o confirmar eliminación)
   const [yearModalMode, setYearModalMode] = useState<"create" | "edit" | null>(
     null
   );
+  const [deleteYearModalOpen, setDeleteYearModalOpen] = useState(false);
   const [yearLabelInput, setYearLabelInput] = useState("");
   const [yearRegimeInput, setYearRegimeInput] = useState<string>(
     "Costa - Galápagos"
@@ -333,17 +334,10 @@ export function StudentsDirectoryManager({
   };
 
   const handleDeleteAcademicYear = async () => {
-    if (!selectedYear || academicYears.length <= 1) return;
-    const yearCount = yearStudents.length;
-    const confirmed = window.confirm(
-      yearCount > 0
-        ? `El año lectivo "${selectedYear.label}" contiene ${yearCount} estudiante(s). ¿Deseas eliminarlo permanentemente junto con sus registros?`
-        : `¿Deseas eliminar el año lectivo "${selectedYear.label}"?`
-    );
-    if (!confirmed) return;
-
+    if (!selectedYear) return;
     setYearSubmitting(true);
     setYearModalError(null);
+    setFeedback(null);
     try {
       const res = await fetch(
         `/api/directory/years?id=${encodeURIComponent(selectedYear.id)}&force=true`,
@@ -352,21 +346,26 @@ export function StudentsDirectoryManager({
       const data = (await res.json()) as {
         error?: string;
         academicYears?: AcademicYearRecord[];
+        removedStudents?: number;
       };
       if (!res.ok) {
         throw new Error(data.error || "No se pudo eliminar el año lectivo.");
       }
       const nextYears = data.academicYears ?? [];
+      const removedCount = data.removedStudents ?? yearStudents.length;
+      const deletedLabel = selectedYear.label;
+
       setAcademicYears(nextYears);
       setStudents((prev) =>
         prev.filter((s) => s.academicYearId !== selectedYear.id)
       );
       const fallback = nextYears.find((y) => y.isActive) ?? nextYears[0];
-      if (fallback) handleSelectYear(fallback.id);
+      handleSelectYear(fallback ? fallback.id : "");
       setYearModalMode(null);
+      setDeleteYearModalOpen(false);
       setFeedback({
         type: "success",
-        text: `Año lectivo "${selectedYear.label}" eliminado correctamente.`,
+        text: `Año lectivo "${deletedLabel}" eliminado junto con ${removedCount} estudiante(s) y sus representantes.`,
       });
     } catch (err) {
       setYearModalError(
@@ -890,33 +889,38 @@ export function StudentsDirectoryManager({
                 )}
               </div>
               <h2 className="mt-0.5 text-lg font-bold">
-                Año Lectivo {selectedYear?.label ?? "—"}
+                {selectedYear
+                  ? `Año Lectivo ${selectedYear.label}`
+                  : "Sin año lectivo activo"}
               </h2>
               <p className="text-xs text-white/80">
-                Régimen {selectedYear?.regime ?? "Costa - Galápagos"} • Cada año
-                lectivo conserva su propio padrón independiente y modificable.
+                {selectedYear
+                  ? `Régimen ${selectedYear.regime} • Cada año lectivo conserva su propio padrón independiente y modificable.`
+                  : "Crea un nuevo Año Lectivo para comenzar a cargar estudiantes y representantes."}
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <select
-              value={selectedYearId}
-              onChange={(e) => handleSelectYear(e.target.value)}
-              aria-label="Seleccionar año lectivo"
-              className="rounded-xl border border-white/25 bg-white px-3.5 py-2.5 text-sm font-bold text-[#1F1718] shadow-sm focus:border-[#F8D000] focus:outline-none"
-            >
-              {academicYears.map((y) => {
-                const c = countsByYear.get(y.id) ?? { active: 0, retired: 0 };
-                return (
-                  <option key={y.id} value={y.id}>
-                    Año Lectivo {y.label} {y.isActive ? "★ Vigente" : ""} (
-                    {c.active} activos
-                    {c.retired > 0 ? `, ${c.retired} retirados` : ""})
-                  </option>
-                );
-              })}
-            </select>
+            {academicYears.length > 0 && (
+              <select
+                value={selectedYearId}
+                onChange={(e) => handleSelectYear(e.target.value)}
+                aria-label="Seleccionar año lectivo"
+                className="rounded-xl border border-white/25 bg-white px-3.5 py-2.5 text-sm font-bold text-[#1F1718] shadow-sm focus:border-[#F8D000] focus:outline-none"
+              >
+                {academicYears.map((y) => {
+                  const c = countsByYear.get(y.id) ?? { active: 0, retired: 0 };
+                  return (
+                    <option key={y.id} value={y.id}>
+                      Año Lectivo {y.label} {y.isActive ? "★ Vigente" : ""} (
+                      {c.active} activos
+                      {c.retired > 0 ? `, ${c.retired} retirados` : ""})
+                    </option>
+                  );
+                })}
+              </select>
+            )}
 
             <button
               type="button"
@@ -927,14 +931,30 @@ export function StudentsDirectoryManager({
               Nuevo Año Lectivo
             </button>
 
-            <button
-              type="button"
-              onClick={openEditYearModal}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-white/30 bg-white/10 px-3.5 py-2.5 text-xs font-semibold text-white transition hover:bg-white/20"
-            >
-              <Pencil className="h-3.5 w-3.5" />
-              Gestionar año
-            </button>
+            {selectedYear && (
+              <>
+                <button
+                  type="button"
+                  onClick={openEditYearModal}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/30 bg-white/10 px-3.5 py-2.5 text-xs font-semibold text-white transition hover:bg-white/20"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                  Gestionar año
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setYearModalError(null);
+                    setDeleteYearModalOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-red-200/40 bg-red-950/45 px-3.5 py-2.5 text-xs font-semibold text-red-100 transition hover:bg-red-700 hover:text-white"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Eliminar período
+                </button>
+              </>
+            )}
           </div>
         </div>
       </section>
@@ -2166,15 +2186,19 @@ export function StudentsDirectoryManager({
               </label>
 
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#F2E6E8] pt-4">
-                {yearModalMode === "edit" && academicYears.length > 1 ? (
+                {yearModalMode === "edit" && selectedYear ? (
                   <button
                     type="button"
                     disabled={yearSubmitting}
-                    onClick={() => void handleDeleteAcademicYear()}
+                    onClick={() => {
+                      setYearModalMode(null);
+                      setYearModalError(null);
+                      setDeleteYearModalOpen(true);
+                    }}
                     className="inline-flex items-center gap-1 rounded-xl border border-red-200 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
-                    Eliminar año
+                    Eliminar período
                   </button>
                 ) : (
                   <span />
@@ -2203,6 +2227,75 @@ export function StudentsDirectoryManager({
                 </div>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Confirmar Eliminación Total de Período */}
+      {deleteYearModalOpen && selectedYear && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-3xl border border-red-200 bg-white p-6 shadow-2xl">
+            <div className="flex items-start gap-3">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-red-100 text-red-700">
+                <AlertTriangle className="h-5 w-5" />
+              </div>
+              <div className="flex-1">
+                <h3 className="text-base font-bold text-[#1F1718]">
+                  Eliminar Período {selectedYear.label}
+                </h3>
+                <p className="mt-1 text-xs text-[#6F5D60]">
+                  Esta acción eliminará permanentemente el{" "}
+                  <strong>Año Lectivo {selectedYear.label}</strong> junto con{" "}
+                  <strong className="text-red-700">
+                    todos sus estudiantes y representantes registrados
+                  </strong>{" "}
+                  ({activeYearStudents.length} activos y{" "}
+                  {retiredYearStudents.length} en papelera).
+                </p>
+              </div>
+            </div>
+
+            {yearModalError && (
+              <div className="mt-4 rounded-xl border border-red-200 bg-red-50 p-3 text-xs font-medium text-red-800">
+                {yearModalError}
+              </div>
+            )}
+
+            <div className="mt-4 rounded-2xl border border-red-100 bg-red-50/70 p-3.5 text-xs text-red-900">
+              <strong>Atención:</strong> Se borrarán{" "}
+              <strong>{yearStudents.length} registro(s)</strong> de este
+              período. Los demás años lectivos (si existen) no se verán
+              afectados. Esta operación no se puede deshacer.
+            </div>
+
+            <div className="mt-5 flex flex-wrap items-center justify-end gap-2 border-t border-[#F2E6E8] pt-4">
+              <button
+                type="button"
+                disabled={yearSubmitting}
+                onClick={() => setDeleteYearModalOpen(false)}
+                className="rounded-xl border border-[#E2CFD3] px-4 py-2 text-xs font-semibold text-[#5E4A4E] hover:bg-[#FAF6F7]"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={yearSubmitting}
+                onClick={() => void handleDeleteAcademicYear()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-red-700 disabled:opacity-60"
+              >
+                {yearSubmitting ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    Eliminando...
+                  </>
+                ) : (
+                  <>
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Sí, eliminar período y sus estudiantes
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         </div>
       )}

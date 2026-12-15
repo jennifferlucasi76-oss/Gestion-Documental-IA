@@ -150,6 +150,13 @@ export async function POST(request: NextRequest) {
     store.academicYears.find((y) => y.id === requestedYearId) ??
     getActiveAcademicYear(store);
 
+  if (!targetYear) {
+    return NextResponse.json(
+      { error: "Crea primero un Año Lectivo para usar el Asistente IA." },
+      { status: 400 }
+    );
+  }
+
   const yearStudents = store.students.filter(
     (s) => s.academicYearId === targetYear.id
   );

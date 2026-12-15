@@ -26,7 +26,14 @@ export async function GET(request: NextRequest) {
   const store = await readStudentsStore();
   const targetYear =
     store.academicYears.find((y) => y.id === yearId) ??
-    getActiveAcademicYear(store);
+    getActiveAcademicYear(store) ?? {
+      id: "default",
+      label: "2026-2027",
+      regime: "Costa - Galápagos",
+      isActive: true,
+      createdAt: "",
+      updatedAt: "",
+    };
 
   const workbook = new ExcelJS.Workbook();
   workbook.creator = "Unidad Educativa San José - SGDI-IA";

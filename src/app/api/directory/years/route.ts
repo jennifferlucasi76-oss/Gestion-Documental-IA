@@ -38,7 +38,6 @@ export async function POST(request: NextRequest) {
   const regime =
     String(body.regime ?? "Costa - Galápagos").trim().slice(0, 60) ||
     "Costa - Galápagos";
-  const setAsActive = Boolean(body.setAsActive);
 
   if (label.length < 4) {
     return NextResponse.json(
@@ -62,6 +61,9 @@ export async function POST(request: NextRequest) {
       { status: 409 }
     );
   }
+
+  const setAsActive =
+    store.academicYears.length === 0 ? true : Boolean(body.setAsActive);
 
   const nowIso = new Date().toISOString();
   const newYear: AcademicYearRecord = {
@@ -191,13 +193,6 @@ export async function DELETE(request: NextRequest) {
   }
 
   const store = await readStudentsStore();
-  if (store.academicYears.length <= 1) {
-    return NextResponse.json(
-      { error: "Debe existir al menos un año lectivo en el sistema." },
-      { status: 400 }
-    );
-  }
-
   const target = store.academicYears.find((y) => y.id === id);
   if (!target) {
     return NextResponse.json(
