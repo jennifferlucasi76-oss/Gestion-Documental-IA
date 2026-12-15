@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import {
   analyzeDocumentWithAI,
   generateEmbeddings,
@@ -31,6 +32,49 @@ function isDeliverableType(val: string): val is DeliverableType {
     val === "calificaciones" ||
     val === "acta_parcial"
   );
+}
+
+function inferDeliverableTypeFallback(
+  fileName: string,
+  text: string
+): DeliverableType {
+  const blob = `${fileName} ${text.slice(0, 1500)}`
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+  if (
+    blob.includes("calificacion") ||
+    blob.includes("aporte 1") ||
+    blob.includes("promedio") && blob.includes("escala")
+  ) {
+    return "calificaciones";
+  }
+  if (blob.includes("acta parcial") || blob.includes("acta de rendimiento")) {
+    return "acta_parcial";
+  }
+  return "planificacion";
+}
+
+function inferGradeCourseFallback(fileName: string, text: string): string {
+  const combined = `${text.slice(0, 2000)} ${fileName}`;
+  const m = combined.match(
+    /\b([1-9](?:ro|do|to|mo|vo|no)|10mo)\s+(EGB|BGU)(?:\s*(?:paralelo\s*)?["'“”]?([A-D])["'“”]?)?/i
+  );
+  if (m) {
+    const grade = `${m[1]} ${m[2].toUpperCase()}`;
+    return m[3] ? `${grade} "${m[3].toUpperCase()}"` : grade;
+  }
+  return "Curso General";
+}
+
+function inferAcademicPeriodFallback(text: string): string {
+  const m = text
+    .slice(0, 2000)
+    .match(
+      /(Primer|Segundo|Tercer)\s+Trimestre(?:\s+20\d{2}\s*[-–]\s*20\d{2})?/i
+    );
+  if (m) return m[0].trim();
+  return "2026-2027 • Primer Trimestre";
 }
 
 export async function GET() {
@@ -76,7 +120,10 @@ export async function POST(request: NextRequest) {
 
   if (!profile || (profile.role !== "docente" && profile.role !== "rector")) {
     return NextResponse.json(
-      { error: "Solo los usuarios con rol Docente pueden subir entregables académicos aquí." },
+      {
+        error:
+          "Solo los usuarios con rol Docente pueden subir entregables académicos aquí.",
+      },
       { status: 403 }
     );
   }
@@ -92,25 +139,21 @@ export async function POST(request: NextRequest) {
   }
 
   const file = formData.get("file");
-  const rawType = String(formData.get("deliverableType") ?? "").trim();
-  const academicArea = String(formData.get("academicArea") ?? "").trim().slice(0, 100);
-  const gradeCourse = String(formData.get("gradeCourse") ?? "").trim().slice(0, 80);
-  const academicPeriod = String(formData.get("academicPeriod") ?? "").trim().slice(0, 80);
-  const customTitle = String(formData.get("title") ?? "").trim().slice(0, 140);
-
-  if (!isDeliverableType(rawType)) {
-    return NextResponse.json(
-      { error: "Selecciona un tipo de entregable válido." },
-      { status: 400 }
-    );
-  }
-
-  if (academicArea.length < 2 || gradeCourse.length < 2 || academicPeriod.length < 2) {
-    return NextResponse.json(
-      { error: "Completa el área académica, el curso/paralelo y el período lectivo." },
-      { status: 400 }
-    );
-  }
+  // Todos los campos de clasificación son OPCIONALES: si vienen vacíos (modo Automático IA),
+  // OpenAI los extrae directamente del contenido del Word/PDF.
+  const rawManualType = String(formData.get("deliverableType") ?? "").trim();
+  const manualArea = String(formData.get("academicArea") ?? "")
+    .trim()
+    .slice(0, 100);
+  const manualGrade = String(formData.get("gradeCourse") ?? "")
+    .trim()
+    .slice(0, 80);
+  const manualPeriod = String(formData.get("academicPeriod") ?? "")
+    .trim()
+    .slice(0, 80);
+  const customTitle = String(formData.get("title") ?? "")
+    .trim()
+    .slice(0, 140);
 
   if (!(file instanceof File)) {
     return NextResponse.json(
@@ -151,7 +194,10 @@ export async function POST(request: NextRequest) {
   // Extraer texto del documento
   let extractedText = "";
   try {
-    const parsed = await extractDocumentText(originalBuffer, validation.fileType);
+    const parsed = await extractDocumentText(
+      originalBuffer,
+      validation.fileType
+    );
     extractedText = parsed.text;
   } catch {
     return NextResponse.json(
@@ -203,7 +249,9 @@ export async function POST(request: NextRequest) {
     });
   } catch (err) {
     const msg =
-      err instanceof Error ? err.message : "Error analizando el entregable con IA.";
+      err instanceof Error
+        ? err.message
+        : "Error analizando el entregable con IA.";
     return NextResponse.json({ error: msg }, { status: 502 });
   }
 
@@ -220,18 +268,45 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  // Resolución automática con IA (prioriza ajuste manual si el docente lo escribió explícitamente)
+  const resolvedType: DeliverableType = isDeliverableType(rawManualType)
+    ? rawManualType
+    : analysis.academicDeliverableType ??
+      inferDeliverableTypeFallback(file.name, extractedText);
+
+  const resolvedArea =
+    manualArea.length >= 2
+      ? manualArea
+      : analysis.academicArea ||
+        analysis.originDepartment?.replace(/^Docencia\s*[•-]\s*/i, "") ||
+        "Área Académica General";
+
+  const resolvedGrade =
+    manualGrade.length >= 2
+      ? manualGrade
+      : analysis.gradeCourse ||
+        inferGradeCourseFallback(file.name, extractedText);
+
+  const resolvedPeriod =
+    manualPeriod.length >= 2
+      ? manualPeriod
+      : analysis.academicPeriod || inferAcademicPeriodFallback(extractedText);
+
   let embeddings: number[][];
   try {
     embeddings = await generateEmbeddings(chunks);
   } catch (err) {
     const msg =
-      err instanceof Error ? err.message : "Error generando embeddings vectoriales.";
+      err instanceof Error
+        ? err.message
+        : "Error generando embeddings vectoriales.";
     return NextResponse.json({ error: msg }, { status: 502 });
   }
 
   const finalTitle =
     customTitle ||
-    `${DELIVERABLE_TYPE_LABELS[rawType]} — ${academicArea} (${gradeCourse})`;
+    analysis.suggestedTitle ||
+    `${DELIVERABLE_TYPE_LABELS[resolvedType]} — ${resolvedArea} (${resolvedGrade})`;
 
   // Si el docente subió Word (.docx), convertirlo automáticamente a PDF institucional sellado
   let storedBuffer: Buffer = originalBuffer;
@@ -244,12 +319,12 @@ export async function POST(request: NextRequest) {
         title: finalTitle,
         originalFileName: file.name,
         extractedText,
-        deliverableTypeLabel: DELIVERABLE_TYPE_LABELS[rawType],
+        deliverableTypeLabel: DELIVERABLE_TYPE_LABELS[resolvedType],
         docenteName: profile.full_name || "Docente",
         docenteIdentification: profile.identification || "—",
-        academicArea,
-        gradeCourse,
-        academicPeriod,
+        academicArea: resolvedArea,
+        gradeCourse: resolvedGrade,
+        academicPeriod: resolvedPeriod,
       });
       storedFileName = file.name.replace(/\.docx$/i, "") + ".pdf";
       convertedFromDocx = true;
@@ -262,8 +337,24 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  // Huella SHA-256 calculada sobre el PDF final almacenado (garantiza verificación 100% exacta)
+  // Huella SHA-256 calculada sobre el PDF final almacenado
   const sha256Hash = computeSha256(storedBuffer);
+
+  // Evitar duplicado también cuando el .docx convertido ya existe idéntico
+  const { data: dupConverted } = await supabase
+    .from("documents")
+    .select("id, title, file_name")
+    .eq("sha256_hash", sha256Hash)
+    .maybeSingle();
+
+  if (dupConverted) {
+    return NextResponse.json(
+      {
+        error: `Este entregable ya fue subido anteriormente: "${dupConverted.title}" (${dupConverted.file_name}).`,
+      },
+      { status: 409 }
+    );
+  }
 
   const year = new Date().getUTCFullYear();
   const safeName = sanitizeFileName(storedFileName);
@@ -283,7 +374,6 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  // Los entregables docentes se almacenan siempre como PDF institucional nivel 'interno'
   const { data: docRow, error: docErr } = await supabase
     .from("documents")
     .insert({
@@ -305,7 +395,9 @@ export async function POST(request: NextRequest) {
   if (docErr || !docRow) {
     await supabase.storage.from("documentos").remove([storagePath]);
     return NextResponse.json(
-      { error: `Error registrando el documento: ${docErr?.message ?? "desconocido"}` },
+      {
+        error: `Error registrando el documento: ${docErr?.message ?? "desconocido"}`,
+      },
       { status: 500 }
     );
   }
@@ -313,9 +405,9 @@ export async function POST(request: NextRequest) {
   const enrichedKeywords = Array.from(
     new Set([
       ...analysis.keywords,
-      DELIVERABLE_TYPE_LABELS[rawType].toLowerCase(),
-      academicArea.toLowerCase(),
-      gradeCourse.toLowerCase(),
+      DELIVERABLE_TYPE_LABELS[resolvedType].toLowerCase(),
+      resolvedArea.toLowerCase(),
+      resolvedGrade.toLowerCase(),
     ])
   ).slice(0, 12);
 
@@ -331,10 +423,10 @@ export async function POST(request: NextRequest) {
       document_id: docRow.id,
       emission_date: analysis.emissionDate,
       author: analysis.author || profile.full_name,
-      origin_department: `Docencia • ${academicArea}`,
+      origin_department: `Docencia • ${resolvedArea}`,
       topic:
         analysis.topic ||
-        `${DELIVERABLE_TYPE_LABELS[rawType]} - ${gradeCourse} (${academicPeriod})`,
+        `${DELIVERABLE_TYPE_LABELS[resolvedType]} - ${resolvedGrade} (${resolvedPeriod})`,
       keywords: enrichedKeywords,
       entities: analysis.entities,
       summary: analysis.summary,
@@ -356,15 +448,14 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  // Registrar en el flujo de revisión de Coordinación de Área
   const store = await readAcademicStore();
   const previousVersions = store.deliverables.filter(
     (d) =>
       d.docenteId === user.id &&
-      d.deliverableType === rawType &&
-      d.academicArea === academicArea &&
-      d.gradeCourse.toLowerCase() === gradeCourse.toLowerCase() &&
-      d.academicPeriod.toLowerCase() === academicPeriod.toLowerCase()
+      d.deliverableType === resolvedType &&
+      d.academicArea.toLowerCase() === resolvedArea.toLowerCase() &&
+      d.gradeCourse.toLowerCase() === resolvedGrade.toLowerCase() &&
+      d.academicPeriod.toLowerCase() === resolvedPeriod.toLowerCase()
   ).length;
 
   const deliverableRecord: AcademicDeliverableRecord = {
@@ -376,10 +467,10 @@ export async function POST(request: NextRequest) {
     sha256Hash,
     aiCategory: analysis.documentTypeName,
     aiConfidencePct: Math.round(analysis.confidenceScore * 100),
-    deliverableType: rawType,
-    academicArea,
-    gradeCourse,
-    academicPeriod,
+    deliverableType: resolvedType,
+    academicArea: resolvedArea,
+    gradeCourse: resolvedGrade,
+    academicPeriod: resolvedPeriod,
     version: previousVersions + 1,
     docenteId: user.id,
     docenteName: profile.full_name || "Docente",
@@ -405,9 +496,10 @@ export async function POST(request: NextRequest) {
         original_file_name: file.name,
         converted_docx_to_pdf: convertedFromDocx,
         document_type: analysis.documentTypeName,
-        deliverable_type: rawType,
-        academic_area: academicArea,
-        grade_course: gradeCourse,
+        deliverable_type: resolvedType,
+        academic_area: resolvedArea,
+        grade_course: resolvedGrade,
+        auto_classified_by_ai: !isDeliverableType(rawManualType),
         confidence_score: analysis.confidenceScore,
         chunks_count: chunks.length,
         processing_ms: processingMs,
@@ -418,7 +510,75 @@ export async function POST(request: NextRequest) {
   }
 
   return NextResponse.json(
-    { ok: true, deliverable: deliverableRecord, convertedFromDocx, processingMs },
+    {
+      ok: true,
+      deliverable: deliverableRecord,
+      convertedFromDocx,
+      processingMs,
+    },
     { status: 201 }
   );
+}
+
+export async function DELETE(request: NextRequest) {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return NextResponse.json({ error: "No autenticado." }, { status: 401 });
+  }
+
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("role")
+    .eq("id", user.id)
+    .maybeSingle();
+
+  const id = request.nextUrl.searchParams.get("id")?.trim();
+  if (!id) {
+    return NextResponse.json(
+      { error: "Falta el identificador del entregable." },
+      { status: 400 }
+    );
+  }
+
+  const store = await readAcademicStore();
+  const target = store.deliverables.find((d) => d.id === id);
+  if (!target) {
+    return NextResponse.json(
+      { error: "Entregable no encontrado." },
+      { status: 404 }
+    );
+  }
+
+  const isOwner = target.docenteId === user.id;
+  const isRector = profile?.role === "rector";
+  if (!isOwner && !isRector) {
+    return NextResponse.json(
+      { error: "No tienes permisos para eliminar este entregable." },
+      { status: 403 }
+    );
+  }
+
+  // Eliminar también el documento asociado en BD y Storage
+  const admin = createAdminClient();
+  const { data: docRow } = await admin
+    .from("documents")
+    .select("id, storage_path")
+    .eq("id", target.documentId)
+    .maybeSingle();
+
+  if (docRow?.storage_path) {
+    await admin.storage.from("documentos").remove([docRow.storage_path]);
+  }
+  if (docRow?.id) {
+    await admin.from("documents").delete().eq("id", docRow.id);
+  }
+
+  store.deliverables = store.deliverables.filter((d) => d.id !== id);
+  await writeAcademicStore(store);
+
+  return NextResponse.json({ ok: true, deletedId: id });
 }

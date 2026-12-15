@@ -103,6 +103,10 @@ export interface DocumentAiAnalysis {
   keywords: string[];
   entities: ExtractedEntity[];
   summary: string | null;
+  academicDeliverableType?: "planificacion" | "calificaciones" | "acta_parcial" | null;
+  academicArea?: string | null;
+  gradeCourse?: string | null;
+  academicPeriod?: string | null;
 }
 
 function sanitizeIsoDate(raw: unknown): string | null {
@@ -174,7 +178,15 @@ Devuelve EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta:
   "topic": "Temática principal en máximo 12 palabras",
   "keywords": ["4 a 8 palabras o frases clave relevantes en español"],
   "entities": [{"text": "nombre entidad", "type": "PERSONA|DEPENDENCIA|INSTITUCION|NORMATIVA|LUGAR"}],
-  "summary": "Resumen ejecutivo claro de máximo 2 oraciones en español"
+  "summary": "Resumen ejecutivo claro de máximo 2 oraciones en español"${
+    params.strictAcademicDeliverablesOnly
+      ? `,
+  "academicDeliverableType": "planificacion" | "calificaciones" | "acta_parcial" | null,
+  "academicArea": "Área académica o asignatura principal (ej. Matemáticas, Informática y Tecnología, Ciencias Naturales y Física, Lengua y Literatura, Estudios Sociales, Inglés) o null",
+  "gradeCourse": "Curso y paralelo exacto detectado en el texto (ej. 10mo EGB \\"A\\", 4to EGB \\"B\\", 1ro BGU \\"A\\") o null",
+  "academicPeriod": "Período lectivo o trimestre detectado (ej. Primer Trimestre 2026-2027) o null"`
+      : ""
+  }
 }
 
 Tipos documentales permitidos:
@@ -276,6 +288,24 @@ ${catalogDescription}`;
 
   const fallbackTitle = params.fileName.replace(/\.(pdf|docx)$/i, "").replace(/[_-]+/g, " ");
 
+  const rawAcademicType = normalizeLabel(
+    String(parsed.academicDeliverableType ?? "")
+  );
+  const academicDeliverableType:
+    | "planificacion"
+    | "calificaciones"
+    | "acta_parcial"
+    | null =
+    rawAcademicType === "planificacion" || rawAcademicType.includes("planif")
+      ? "planificacion"
+      : rawAcademicType === "calificaciones" ||
+          rawAcademicType.includes("calif") ||
+          rawAcademicType.includes("nota")
+        ? "calificaciones"
+        : rawAcademicType === "acta_parcial" || rawAcademicType.includes("acta")
+          ? "acta_parcial"
+          : null;
+
   return {
     isValidInstitutionalDocument,
     rejectionReason,
@@ -308,6 +338,19 @@ ${catalogDescription}`;
     summary:
       typeof parsed.summary === "string" && parsed.summary.trim()
         ? parsed.summary.trim().slice(0, 600)
+        : null,
+    academicDeliverableType,
+    academicArea:
+      typeof parsed.academicArea === "string" && parsed.academicArea.trim()
+        ? parsed.academicArea.trim().slice(0, 100)
+        : null,
+    gradeCourse:
+      typeof parsed.gradeCourse === "string" && parsed.gradeCourse.trim()
+        ? parsed.gradeCourse.trim().slice(0, 80)
+        : null,
+    academicPeriod:
+      typeof parsed.academicPeriod === "string" && parsed.academicPeriod.trim()
+        ? parsed.academicPeriod.trim().slice(0, 80)
         : null,
   };
 }
