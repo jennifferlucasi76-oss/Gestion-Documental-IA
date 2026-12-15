@@ -33,6 +33,14 @@ export interface InternalStaffOption {
   email: string;
 }
 
+export interface RegisteredRepresentativeOption {
+  id: string;
+  repName: string;
+  repEmail: string;
+  studentName: string;
+  gradeCourse: string;
+}
+
 interface SemanticMatch {
   document_id: string;
   title: string;
@@ -69,11 +77,13 @@ export function SecretariaDispatchWorkspace({
   initialDispatches,
   documents,
   internalStaff,
+  registeredRepresentatives = [],
   aiConfigured,
 }: {
   initialDispatches: DispatchRecord[];
   documents: DispatchableDocOption[];
   internalStaff: InternalStaffOption[];
+  registeredRepresentatives?: RegisteredRepresentativeOption[];
   aiConfigured: boolean;
 }) {
   const [dispatches, setDispatches] =
@@ -95,6 +105,7 @@ export function SecretariaDispatchWorkspace({
   const [requestType, setRequestType] =
     useState<DispatchRequestType>("externa");
   const [selectedStaffId, setSelectedStaffId] = useState<string>("");
+  const [selectedRepId, setSelectedRepId] = useState<string>("");
   const [requesterName, setRequesterName] = useState("");
   const [requesterEntity, setRequesterEntity] = useState("");
   const [deliveryChannel, setDeliveryChannel] =
@@ -114,6 +125,20 @@ export function SecretariaDispatchWorkspace({
       setRequesterEntity(found.roleLabel);
       if (found.email) {
         setRecipientEmail(found.email);
+      }
+    }
+  }
+
+  function handleSelectRegisteredRep(repRowId: string) {
+    setSelectedRepId(repRowId);
+    const found = registeredRepresentatives.find((r) => r.id === repRowId);
+    if (found) {
+      setRequesterName(found.repName);
+      setRequesterEntity(
+        `Representante • ${found.studentName} (${found.gradeCourse})`
+      );
+      if (found.repEmail) {
+        setRecipientEmail(found.repEmail);
       }
     }
   }
@@ -183,6 +208,7 @@ export function SecretariaDispatchWorkspace({
       } else {
         setDispatches((prev) => [payload.dispatch!, ...prev]);
         setSelectedStaffId("");
+        setSelectedRepId("");
         setRequesterName("");
         setRequesterEntity("");
         setRecipientEmail("");
@@ -435,6 +461,29 @@ export function SecretariaDispatchWorkspace({
                 </select>
               </div>
             </div>
+
+            {requestType === "externa" && registeredRepresentatives.length > 0 && (
+              <div>
+                <label className="block text-xs font-semibold text-ue-crimson">
+                  Autocompletar Representante registrado (opcional)
+                </label>
+                <select
+                  value={selectedRepId}
+                  onChange={(e) => handleSelectRegisteredRep(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-ue-crimson/30 bg-ue-crimson-soft/25 px-3 py-2 text-xs font-medium text-foreground outline-none focus:border-ue-crimson"
+                >
+                  <option value="">
+                    — Seleccionar representante del directorio (o llenar abajo manualmente) —
+                  </option>
+                  {registeredRepresentatives.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.repName} • Est.: {r.studentName} ({r.gradeCourse}) —{" "}
+                      {r.repEmail}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             {requestType === "interna" && internalStaff.length > 0 && (
               <div>

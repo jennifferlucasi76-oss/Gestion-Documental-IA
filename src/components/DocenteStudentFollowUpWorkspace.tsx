@@ -29,6 +29,13 @@ export interface DeceLinkedDoc {
   createdAt: string;
 }
 
+export interface DirectoryStudentBasicOption {
+  id: string;
+  studentIdNumber: string;
+  studentName: string;
+  gradeCourse: string;
+}
+
 const CATEGORY_LABELS: Record<DeceCategory, string> = {
   rendimiento: "Rendimiento Académico",
   asistencia: "Asistencia y Permanencia",
@@ -85,10 +92,12 @@ export function DocenteStudentFollowUpWorkspace({
   initialCases,
   deceDocuments,
   availableDocsForLink,
+  directoryStudents = [],
 }: {
   initialCases: DeceFollowUpRecord[];
   deceDocuments: DeceLinkedDoc[];
   availableDocsForLink: Array<{ id: string; title: string }>;
+  directoryStudents?: DirectoryStudentBasicOption[];
 }) {
   const [cases, setCases] = useState<DeceFollowUpRecord[]>(initialCases);
   const [showForm, setShowForm] = useState(false);
@@ -295,6 +304,38 @@ export function DocenteStudentFollowUpWorkspace({
           </p>
 
           <form onSubmit={handleCreateCase} className="mt-4 space-y-4">
+            {directoryStudents.length > 0 && (
+              <div>
+                <label className="block text-xs font-semibold text-ue-crimson">
+                  Seleccionar estudiante registrado (autocompletar)
+                </label>
+                <select
+                  defaultValue=""
+                  onChange={(e) => {
+                    const found = directoryStudents.find(
+                      (s) => s.id === e.target.value
+                    );
+                    if (found) {
+                      setStudentName(found.studentName);
+                      setStudentCode(`EST-${found.studentIdNumber.slice(-4)}`);
+                      setGradeCourse(found.gradeCourse);
+                    }
+                  }}
+                  className="mt-1 w-full rounded-xl border border-ue-crimson/30 bg-ue-crimson-soft/25 px-3 py-2 text-xs font-medium text-foreground outline-none focus:border-ue-crimson"
+                >
+                  <option value="">
+                    — Elegir estudiante del directorio institucional (o llenar manualmente) —
+                  </option>
+                  {directoryStudents.map((st) => (
+                    <option key={st.id} value={st.id}>
+                      {st.studentName} • {st.gradeCourse} (C.I.{" "}
+                      {st.studentIdNumber})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
             <div className="grid gap-3 sm:grid-cols-3">
               <div>
                 <label className="block text-xs font-semibold text-foreground/75">

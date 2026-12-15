@@ -2,11 +2,13 @@ import { Suspense } from "react";
 import { requireRoleAccess } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { readAcademicStore } from "@/lib/academic-store";
+import { readStudentsStore } from "@/lib/students-store";
 import { RoleDashboardShell } from "@/components/RoleDashboardShell";
 import { DashboardSkeleton } from "@/components/DashboardSkeleton";
 import {
   DocenteStudentFollowUpWorkspace,
   type DeceLinkedDoc,
+  type DirectoryStudentBasicOption,
 } from "@/components/DocenteStudentFollowUpWorkspace";
 
 const DECE_HINTS = [
@@ -26,8 +28,9 @@ async function SeguimientoEstudiantilContent() {
   const profile = await requireRoleAccess("docente");
   const supabase = await createClient();
 
-  const [store, docsRes] = await Promise.all([
+  const [store, studentsStore, docsRes] = await Promise.all([
     readAcademicStore(),
+    readStudentsStore(),
     supabase
       .from("documents")
       .select(
@@ -88,6 +91,15 @@ async function SeguimientoEstudiantilContent() {
     title: d.title,
   }));
 
+  // LOPDP: solo se pasan datos académicos básicos del estudiante (sin teléfonos ni correos privados de los padres)
+  const directoryStudents: DirectoryStudentBasicOption[] =
+    studentsStore.students.map((s) => ({
+      id: s.id,
+      studentIdNumber: s.studentIdNumber,
+      studentName: s.studentName,
+      gradeCourse: `${s.grade} "${s.parallel}"`,
+    }));
+
   return (
     <RoleDashboardShell
       roleKey="docente"
@@ -99,6 +111,7 @@ async function SeguimientoEstudiantilContent() {
         initialCases={myCases}
         deceDocuments={deceDocuments}
         availableDocsForLink={availableDocsForLink}
+        directoryStudents={directoryStudents}
       />
     </RoleDashboardShell>
   );

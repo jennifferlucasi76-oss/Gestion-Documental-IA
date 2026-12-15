@@ -9,6 +9,7 @@ import {
   Clock,
   FileCheck2,
   FilePlus2,
+  GraduationCap,
   HeartHandshake,
   LayoutDashboard,
   Layers,
@@ -68,7 +69,8 @@ export function RoleDashboardShell({
     | "conocimiento"
     | "ingesta"
     | "clasificacion"
-    | "despacho";
+    | "despacho"
+    | "estudiantes";
   pageTitle?: string;
   children?: ReactNode;
 }) {
@@ -125,25 +127,46 @@ export function RoleDashboardShell({
               </li>
 
               {roleKey === "rector" && (
-                <li>
-                  <Link
-                    href="/panel/rector/usuarios"
-                    className={`flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold transition ${
-                      activeNav === "usuarios"
-                        ? "bg-ue-crimson text-white shadow-sm shadow-ue-crimson/20"
-                        : "text-foreground/75 hover:bg-ue-crimson-soft/70 hover:text-ue-crimson"
-                    }`}
-                  >
-                    <UserPlus
-                      className={`h-4 w-4 ${
+                <>
+                  <li>
+                    <Link
+                      href="/panel/rector/usuarios"
+                      className={`flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold transition ${
                         activeNav === "usuarios"
-                          ? "text-ue-gold"
-                          : "text-ue-crimson/70"
+                          ? "bg-ue-crimson text-white shadow-sm shadow-ue-crimson/20"
+                          : "text-foreground/75 hover:bg-ue-crimson-soft/70 hover:text-ue-crimson"
                       }`}
-                    />
-                    Registro de Usuarios
-                  </Link>
-                </li>
+                    >
+                      <UserPlus
+                        className={`h-4 w-4 ${
+                          activeNav === "usuarios"
+                            ? "text-ue-gold"
+                            : "text-ue-crimson/70"
+                        }`}
+                      />
+                      Registro de Usuarios
+                    </Link>
+                  </li>
+                  <li>
+                    <Link
+                      href="/panel/rector/estudiantes"
+                      className={`flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold transition ${
+                        activeNav === "estudiantes"
+                          ? "bg-ue-crimson text-white shadow-sm shadow-ue-crimson/20"
+                          : "text-foreground/75 hover:bg-ue-crimson-soft/70 hover:text-ue-crimson"
+                      }`}
+                    >
+                      <GraduationCap
+                        className={`h-4 w-4 ${
+                          activeNav === "estudiantes"
+                            ? "text-ue-gold"
+                            : "text-ue-crimson/70"
+                        }`}
+                      />
+                      Estudiantes y Padres
+                    </Link>
+                  </li>
+                </>
               )}
 
               <li>
@@ -428,6 +451,25 @@ export function RoleDashboardShell({
                         }`}
                       />
                       Búsqueda y Despacho
+                    </Link>
+                  </li>
+                  <li>
+                    <Link
+                      href="/panel/secretaria/estudiantes"
+                      className={`flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold transition ${
+                        activeNav === "estudiantes"
+                          ? "bg-ue-crimson text-white shadow-sm shadow-ue-crimson/20"
+                          : "text-foreground/75 hover:bg-ue-crimson-soft/70 hover:text-ue-crimson"
+                      }`}
+                    >
+                      <GraduationCap
+                        className={`h-4 w-4 ${
+                          activeNav === "estudiantes"
+                            ? "text-ue-gold"
+                            : "text-ue-crimson/70"
+                        }`}
+                      />
+                      Estudiantes y Padres
                     </Link>
                   </li>
                 </>

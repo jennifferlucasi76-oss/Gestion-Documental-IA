@@ -3,6 +3,7 @@ import { requireRoleAccess } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { readSecretariaStore } from "@/lib/secretaria-store";
+import { readStudentsStore } from "@/lib/students-store";
 import { isAiConfigured } from "@/lib/ai";
 import { EXCEL_ROLE_LABELS, type UserRole } from "@/lib/roles";
 import { RoleDashboardShell } from "@/components/RoleDashboardShell";
@@ -11,6 +12,7 @@ import {
   SecretariaDispatchWorkspace,
   type DispatchableDocOption,
   type InternalStaffOption,
+  type RegisteredRepresentativeOption,
 } from "@/components/SecretariaDispatchWorkspace";
 
 async function DespachoContent() {
@@ -18,8 +20,9 @@ async function DespachoContent() {
   const supabase = await createClient();
   const admin = createAdminClient();
 
-  const [store, docsRes, staffRes] = await Promise.all([
+  const [store, studentsStore, docsRes, staffRes] = await Promise.all([
     readSecretariaStore(),
+    readStudentsStore(),
     supabase
       .from("documents")
       .select("id, title, file_name, access_level, document_types(name)")
@@ -51,6 +54,15 @@ async function DespachoContent() {
     email: p.institutional_email || "",
   }));
 
+  const registeredRepresentatives: RegisteredRepresentativeOption[] =
+    studentsStore.students.map((s) => ({
+      id: s.id,
+      repName: s.repName,
+      repEmail: s.repEmail,
+      studentName: s.studentName,
+      gradeCourse: `${s.grade} "${s.parallel}"`,
+    }));
+
   return (
     <RoleDashboardShell
       roleKey="secretaria"
@@ -62,6 +74,7 @@ async function DespachoContent() {
         initialDispatches={store.dispatches}
         documents={docs}
         internalStaff={internalStaff}
+        registeredRepresentatives={registeredRepresentatives}
         aiConfigured={isAiConfigured()}
       />
     </RoleDashboardShell>

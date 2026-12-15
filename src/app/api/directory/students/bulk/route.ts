@@ -1,0 +1,306 @@
+import crypto from "node:crypto";
+import { NextResponse, type NextRequest } from "next/server";
+import ExcelJS from "exceljs";
+import {
+  isValidEmailAddress,
+  isValidTenDigitId,
+  normalizeDigits,
+  normalizeGradeInput,
+  normalizeParallelInput,
+  normalizeShiftInput,
+  readStudentsStore,
+  verifyDirectoryManagerCaller,
+  writeStudentsStore,
+  type StudentDirectoryRecord,
+} from "@/lib/students-store";
+
+function cellToString(value: ExcelJS.CellValue): string {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "string") return value.trim();
+  if (typeof value === "number") return String(Math.trunc(value));
+  if (typeof value === "object") {
+    if ("text" in value && typeof value.text === "string") {
+      return value.text.trim();
+    }
+    if ("richText" in value && Array.isArray(value.richText)) {
+      return value.richText
+        .map((r) => r.text ?? "")
+        .join("")
+        .trim();
+    }
+    if ("result" in value && value.result !== undefined && value.result !== null) {
+      return String(value.result).trim();
+    }
+  }
+  return String(value).trim();
+}
+
+export interface BulkStudentIssue {
+  rowNumber: number;
+  studentIdNumber: string;
+  studentName: string;
+  messages: string[];
+}
+
+export async function POST(request: NextRequest) {
+  const auth = await verifyDirectoryManagerCaller();
+  if (!auth.ok) {
+    return NextResponse.json({ error: auth.error }, { status: auth.status });
+  }
+
+  let formData: FormData;
+  try {
+    formData = await request.formData();
+  } catch {
+    return NextResponse.json(
+      { error: "Envía el archivo Excel mediante multipart/form-data." },
+      { status: 400 }
+    );
+  }
+
+  const file = formData.get("file");
+  const dryRun = String(formData.get("dryRun") ?? "") === "true";
+
+  if (!(file instanceof File)) {
+    return NextResponse.json(
+      { error: "Selecciona un archivo Excel (.xlsx)." },
+      { status: 400 }
+    );
+  }
+
+  if (!file.name.toLowerCase().endsWith(".xlsx")) {
+    return NextResponse.json(
+      { error: "Solo se admiten plantillas en formato .xlsx." },
+      { status: 400 }
+    );
+  }
+
+  const workbook = new ExcelJS.Workbook();
+  try {
+    const buffer = Buffer.from(await file.arrayBuffer());
+    await workbook.xlsx.load(buffer as unknown as ArrayBuffer);
+  } catch {
+    return NextResponse.json(
+      { error: "No se pudo leer el archivo Excel. Verifica que no esté corrupto." },
+      { status: 400 }
+    );
+  }
+
+  const sheet =
+    workbook.getWorksheet("Estudiantes y Representantes") ??
+    workbook.worksheets[0];
+
+  if (!sheet) {
+    return NextResponse.json(
+      { error: "El archivo Excel no contiene hojas de datos." },
+      { status: 400 }
+    );
+  }
+
+  // Detectar fila de encabezados (fila 6 en la plantilla oficial)
+  let headerRowIdx = 6;
+  for (let r = 1; r <= Math.min(12, sheet.rowCount); r++) {
+    const joined = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+      .map((c) => cellToString(sheet.getRow(r).getCell(c).value).toLowerCase())
+      .join(" ");
+    if (joined.includes("estudiante") && joined.includes("representante")) {
+      headerRowIdx = r;
+      break;
+    }
+  }
+
+  const store = await readStudentsStore();
+  const existingIds = new Set(store.students.map((s) => s.studentIdNumber));
+  const seenInFile = new Set<string>();
+
+  const issues: BulkStudentIssue[] = [];
+  const validNewRows: Omit<StudentDirectoryRecord, "id" | "createdAt" | "updatedAt">[] = [];
+  const existingMatches: Array<{ rowNumber: number; studentIdNumber: string; studentName: string }> = [];
+  let totalDataRows = 0;
+
+  for (let r = headerRowIdx + 1; r <= sheet.rowCount; r++) {
+    const row = sheet.getRow(r);
+    const rawStudentId = cellToString(row.getCell(2).value);
+    const rawStudentName = cellToString(row.getCell(3).value);
+    const rawGrade = cellToString(row.getCell(4).value);
+    const rawParallel = cellToString(row.getCell(5).value);
+    const rawShift = cellToString(row.getCell(6).value);
+    const rawRepId = cellToString(row.getCell(7).value);
+    const rawRepName = cellToString(row.getCell(8).value);
+    const rawRepEmail = cellToString(row.getCell(9).value);
+    const rawRepPhone = cellToString(row.getCell(10).value);
+
+    // Ignorar filas totalmente vacías (solo tienen N° en columna A)
+    const hasAnyInput = [
+      rawStudentId,
+      rawStudentName,
+      rawGrade,
+      rawParallel,
+      rawRepId,
+      rawRepName,
+      rawRepEmail,
+      rawRepPhone,
+    ].some((v) => v.length > 0);
+
+    if (!hasAnyInput) continue;
+    totalDataRows++;
+
+    const studentIdNumber = normalizeDigits(rawStudentId);
+    const repIdNumber = normalizeDigits(rawRepId);
+    const repPhone = normalizeDigits(rawRepPhone);
+    const grade = normalizeGradeInput(rawGrade);
+    const parallel = normalizeParallelInput(rawParallel);
+    const shift = normalizeShiftInput(rawShift || "Matutina");
+    const repEmail = rawRepEmail.toLowerCase();
+
+    const rowErrors: string[] = [];
+
+    if (!isValidTenDigitId(studentIdNumber)) {
+      rowErrors.push(
+        `Cédula de estudiante inválida ("${rawStudentId || "vacía"}"): debe tener exactamente 10 dígitos.`
+      );
+    }
+    if (rawStudentName.length < 3) {
+      rowErrors.push("Faltan los nombres completos del estudiante.");
+    }
+    if (!grade) {
+      rowErrors.push(
+        `Curso/grado inválido ("${rawGrade || "vacío"}"): selecciona uno de la lista (ej. 10mo EGB, 1ro BGU).`
+      );
+    }
+    if (!parallel) {
+      rowErrors.push(
+        `Paralelo inválido ("${rawParallel || "vacío"}"): debe ser A, B, C o D.`
+      );
+    }
+    if (!shift) {
+      rowErrors.push(`Jornada inválida ("${rawShift}"): debe ser Matutina o Vespertina.`);
+    }
+    if (!isValidTenDigitId(repIdNumber)) {
+      rowErrors.push(
+        `Cédula de representante inválida ("${rawRepId || "vacía"}"): debe tener exactamente 10 dígitos.`
+      );
+    }
+    if (rawRepName.length < 3) {
+      rowErrors.push("Faltan los nombres completos del representante.");
+    }
+    if (!isValidEmailAddress(repEmail)) {
+      rowErrors.push(
+        `Correo de representante inválido ("${rawRepEmail || "vacío"}"): debe contener @ y dominio válido.`
+      );
+    }
+    if (!isValidTenDigitId(repPhone)) {
+      rowErrors.push(
+        `Teléfono inválido ("${rawRepPhone || "vacío"}"): debe tener exactamente 10 dígitos.`
+      );
+    }
+
+    if (studentIdNumber && seenInFile.has(studentIdNumber)) {
+      rowErrors.push(
+        `La cédula de estudiante ${studentIdNumber} está repetida dentro del mismo archivo Excel.`
+      );
+    } else if (studentIdNumber) {
+      seenInFile.add(studentIdNumber);
+    }
+
+    if (rowErrors.length > 0) {
+      issues.push({
+        rowNumber: r,
+        studentIdNumber: rawStudentId || "—",
+        studentName: rawStudentName || "Sin nombre",
+        messages: rowErrors,
+      });
+      continue;
+    }
+
+    if (existingIds.has(studentIdNumber)) {
+      existingMatches.push({
+        rowNumber: r,
+        studentIdNumber,
+        studentName: rawStudentName,
+      });
+      continue;
+    }
+
+    validNewRows.push({
+      studentIdNumber,
+      studentName: rawStudentName.slice(0, 120),
+      grade: grade!,
+      parallel: parallel!,
+      shift: shift!,
+      repIdNumber,
+      repName: rawRepName.slice(0, 120),
+      repEmail: repEmail.slice(0, 160),
+      repPhone,
+    });
+  }
+
+  const summary = {
+    totalRows: totalDataRows,
+    newCount: validNewRows.length,
+    existingCount: existingMatches.length,
+    errorCount: issues.length,
+    canImport: totalDataRows > 0 && issues.length === 0 && validNewRows.length > 0,
+  };
+
+  if (dryRun) {
+    return NextResponse.json({
+      ok: true,
+      dryRun: true,
+      summary,
+      issues,
+      existingMatches,
+    });
+  }
+
+  if (totalDataRows === 0) {
+    return NextResponse.json(
+      { error: "El archivo Excel no contiene filas de estudiantes para importar." },
+      { status: 400 }
+    );
+  }
+
+  if (issues.length > 0) {
+    return NextResponse.json(
+      {
+        error: `Se detectaron ${issues.length} fila(s) con errores. Revisa el documento antes de subirlo.`,
+        summary,
+        issues,
+      },
+      { status: 422 }
+    );
+  }
+
+  if (validNewRows.length === 0) {
+    return NextResponse.json(
+      {
+        error:
+          "Todos los estudiantes de este Excel ya están registrados en el sistema (0 nuevos para agregar).",
+        summary,
+        existingMatches,
+      },
+      { status: 200 }
+    );
+  }
+
+  const nowIso = new Date().toISOString();
+  const createdRecords: StudentDirectoryRecord[] = validNewRows.map((item) => ({
+    id: crypto.randomUUID(),
+    ...item,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  }));
+
+  store.students = [...createdRecords, ...store.students];
+  await writeStudentsStore(store);
+
+  return NextResponse.json(
+    {
+      ok: true,
+      createdCount: createdRecords.length,
+      skippedExistingCount: existingMatches.length,
+      createdStudents: createdRecords,
+    },
+    { status: 201 }
+  );
+}
