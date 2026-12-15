@@ -82,9 +82,32 @@ export function SecretariaIngestionWorkspace({
   const [processing, setProcessing] = useState(false);
   const [batchResults, setBatchResults] = useState<BatchFileOutcome[]>([]);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [selectedDocIds, setSelectedDocIds] = useState<Set<string>>(new Set());
+  const [bulkDeleting, setBulkDeleting] = useState(false);
+  const [bulkDeleteMsg, setBulkDeleteMsg] = useState<string | null>(null);
   const [verifyMap, setVerifyMap] = useState<
     Record<string, { loading: boolean; verified?: boolean }>
   >({});
+
+  const allDocsSelected =
+    docs.length > 0 && docs.every((d) => selectedDocIds.has(d.id));
+
+  function toggleSelectDoc(docId: string) {
+    setSelectedDocIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(docId)) next.delete(docId);
+      else next.add(docId);
+      return next;
+    });
+  }
+
+  function toggleSelectAllDocs() {
+    if (allDocsSelected) {
+      setSelectedDocIds(new Set());
+    } else {
+      setSelectedDocIds(new Set(docs.map((d) => d.id)));
+    }
+  }
 
   function handleFilesChange(e: ChangeEvent<HTMLInputElement>) {
     const list = e.target.files ? Array.from(e.target.files) : [];
@@ -244,14 +267,66 @@ export function SecretariaIngestionWorkspace({
       return;
     }
     setDeletingId(docId);
+    setBulkDeleteMsg(null);
     try {
       const res = await fetch(`/api/documents/${docId}`, { method: "DELETE" });
       if (res.ok) {
         setDocs((prev) => prev.filter((d) => d.id !== docId));
+        setSelectedDocIds((prev) => {
+          const next = new Set(prev);
+          next.delete(docId);
+          return next;
+        });
       }
     } finally {
       setDeletingId(null);
     }
+  }
+
+  async function handleBulkDelete() {
+    const ids = Array.from(selectedDocIds);
+    if (ids.length === 0) return;
+
+    if (
+      !window.confirm(
+        `¿Eliminar permanentemente ${ids.length} documento(s) seleccionado(s) de la base de datos y de Supabase Storage? Esta acción no se puede deshacer.`
+      )
+    ) {
+      return;
+    }
+
+    setBulkDeleting(true);
+    setBulkDeleteMsg(null);
+    const deletedSet = new Set<string>();
+    let failedCount = 0;
+
+    for (const id of ids) {
+      try {
+        const res = await fetch(`/api/documents/${id}`, { method: "DELETE" });
+        if (res.ok) {
+          deletedSet.add(id);
+        } else {
+          failedCount++;
+        }
+      } catch {
+        failedCount++;
+      }
+    }
+
+    if (deletedSet.size > 0) {
+      setDocs((prev) => prev.filter((d) => !deletedSet.has(d.id)));
+    }
+    setSelectedDocIds((prev) => {
+      const next = new Set(prev);
+      for (const id of deletedSet) next.delete(id);
+      return next;
+    });
+    setBulkDeleteMsg(
+      failedCount === 0
+        ? `Se eliminaron permanentemente ${deletedSet.size} documento(s) de la base de datos y Storage.`
+        : `Se eliminaron ${deletedSet.size} documento(s); ${failedCount} no se pudieron borrar.`
+    );
+    setBulkDeleting(false);
   }
 
   return (
@@ -487,18 +562,80 @@ export function SecretariaIngestionWorkspace({
 
       {/* Activos Digitalizados Recientes */}
       <section className="rounded-3xl border border-ue-border bg-white p-6 shadow-sm">
-        <h3 className="text-base font-bold text-foreground">
-          Activos Digitalizados en el Repositorio ({docs.length})
-        </h3>
-        <p className="text-xs text-foreground/60">
-          Verificación de integridad SHA-256, descarga y administración de
-          archivos
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-base font-bold text-foreground">
+              Activos Digitalizados en el Repositorio ({docs.length})
+            </h3>
+            <p className="text-xs text-foreground/60">
+              Verificación de integridad SHA-256, descarga y administración de
+              archivos
+            </p>
+          </div>
+
+          {selectedDocIds.size > 0 && (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setSelectedDocIds(new Set())}
+                disabled={bulkDeleting}
+                className="rounded-xl border border-ue-border bg-background px-3 py-2 text-xs font-semibold text-foreground/75 hover:text-ue-crimson disabled:opacity-50"
+              >
+                Deseleccionar
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleBulkDelete()}
+                disabled={bulkDeleting}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-red-700 disabled:opacity-60"
+              >
+                {bulkDeleting ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    Eliminando...
+                  </>
+                ) : (
+                  <>
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Eliminar seleccionados ({selectedDocIds.size})
+                  </>
+                )}
+              </button>
+            </div>
+          )}
+        </div>
+
+        {bulkDeleteMsg && (
+          <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-emerald-600/25 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-900">
+            <span className="inline-flex items-center gap-2">
+              <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+              {bulkDeleteMsg}
+            </span>
+            <button
+              type="button"
+              onClick={() => setBulkDeleteMsg(null)}
+              className="rounded p-0.5 text-emerald-700 hover:bg-emerald-100"
+              aria-label="Cerrar aviso"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
 
         <div className="mt-4 max-h-[380px] overflow-y-auto overflow-x-auto pr-1">
           <table className="w-full text-left text-xs">
             <thead className="sticky top-0 z-10 bg-white">
               <tr className="border-b border-ue-border uppercase tracking-wider text-ue-gray">
+                <th className="w-10 py-2.5 pr-2 text-center">
+                  <input
+                    type="checkbox"
+                    checked={allDocsSelected}
+                    onChange={toggleSelectAllDocs}
+                    disabled={docs.length === 0 || bulkDeleting}
+                    aria-label="Seleccionar todos los documentos"
+                    className="h-4 w-4 rounded border-ue-border accent-ue-crimson"
+                  />
+                </th>
                 <th className="py-2.5 pr-3 font-semibold">Documento</th>
                 <th className="py-2.5 pr-3 font-semibold">Categoría IA</th>
                 <th className="py-2.5 pr-3 font-semibold">Acceso</th>
@@ -510,7 +647,7 @@ export function SecretariaIngestionWorkspace({
               {docs.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={5}
+                    colSpan={6}
                     className="py-8 text-center text-sm text-ue-gray"
                   >
                     Aún no hay activos digitalizados en el repositorio.
@@ -520,8 +657,24 @@ export function SecretariaIngestionWorkspace({
                 docs.map((doc) => {
                   const badge = ACCESS_BADGE[doc.accessLevel];
                   const vState = verifyMap[doc.id];
+                  const isChecked = selectedDocIds.has(doc.id);
                   return (
-                    <tr key={doc.id} className="hover:bg-ue-crimson-soft/15">
+                    <tr
+                      key={doc.id}
+                      className={`transition hover:bg-ue-crimson-soft/15 ${
+                        isChecked ? "bg-ue-crimson-soft/30" : ""
+                      }`}
+                    >
+                      <td className="py-2.5 pr-2 text-center">
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          onChange={() => toggleSelectDoc(doc.id)}
+                          disabled={bulkDeleting}
+                          aria-label={`Seleccionar ${doc.title}`}
+                          className="h-4 w-4 rounded border-ue-border accent-ue-crimson"
+                        />
+                      </td>
                       <td className="py-2.5 pr-3">
                         <p className="font-semibold text-foreground">
                           {doc.title}
