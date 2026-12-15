@@ -1,16 +1,20 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import {
   AlertCircle,
   CheckCircle2,
   Download,
+  GraduationCap,
+  Link2,
   Loader2,
   Mail,
   Search,
   Send,
   Sparkles,
   Trash2,
+  UserCheck,
+  X,
 } from "lucide-react";
 import type {
   DispatchDeliveryChannel,
@@ -29,14 +33,18 @@ export interface DispatchableDocOption {
 export interface InternalStaffOption {
   id: string;
   fullName: string;
+  identification: string;
+  role: string;
   roleLabel: string;
   email: string;
 }
 
 export interface RegisteredRepresentativeOption {
   id: string;
+  repIdNumber: string;
   repName: string;
   repEmail: string;
+  studentIdNumber: string;
   studentName: string;
   gradeCourse: string;
 }
@@ -48,7 +56,21 @@ interface SemanticMatch {
   document_type_name: string | null;
   access_level: string;
   chunk_text: string;
+  summary?: string | null;
+  author?: string | null;
   similarity: number;
+}
+
+interface UnifiedPersonSuggestion {
+  key: string;
+  kind: "representante" | "personal";
+  name: string;
+  identification: string;
+  entityLabel: string;
+  email: string;
+  badgeLabel: string;
+  subtitle: string;
+  searchBlob: string;
 }
 
 const CHANNEL_LABEL: Record<DispatchDeliveryChannel, string> = {
@@ -57,6 +79,15 @@ const CHANNEL_LABEL: Record<DispatchDeliveryChannel, string> = {
   quipux: "Oficio / Quipux",
   sistema: "Sistema SGDI-IA",
 };
+
+function normalizeText(raw: string): string {
+  return raw
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
 
 function formatDate(iso: string): string {
   try {
@@ -92,7 +123,7 @@ export function SecretariaDispatchWorkspace({
     "all"
   );
 
-  // Buscador semántico rápido
+  // Buscador semántico + exacto (nombre / cédula)
   const [searchQuery, setSearchQuery] = useState("");
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
@@ -104,42 +135,179 @@ export function SecretariaDispatchWorkspace({
   );
   const [requestType, setRequestType] =
     useState<DispatchRequestType>("externa");
-  const [selectedStaffId, setSelectedStaffId] = useState<string>("");
-  const [selectedRepId, setSelectedRepId] = useState<string>("");
   const [requesterName, setRequesterName] = useState("");
   const [requesterEntity, setRequesterEntity] = useState("");
   const [deliveryChannel, setDeliveryChannel] =
     useState<DispatchDeliveryChannel>("correo");
   const [recipientEmail, setRecipientEmail] = useState("");
   const [notes, setNotes] = useState("");
+  const [autoLinkedHint, setAutoLinkedHint] = useState<string | null>(null);
+  const [showSuggestions, setShowSuggestions] = useState(false);
+
   const [submitting, setSubmitting] = useState(false);
   const [dispatchError, setDispatchError] = useState<string | null>(null);
   const [dispatchSuccess, setDispatchSuccess] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
-  function handleSelectInternalStaff(staffId: string) {
-    setSelectedStaffId(staffId);
-    const found = internalStaff.find((s) => s.id === staffId);
-    if (found) {
-      setRequesterName(found.fullName);
-      setRequesterEntity(found.roleLabel);
-      if (found.email) {
-        setRecipientEmail(found.email);
-      }
+  // Índice unificado en memoria (Personal Institucional + Representantes/Estudiantes)
+  const unifiedPeople = useMemo<UnifiedPersonSuggestion[]>(() => {
+    const staffItems: UnifiedPersonSuggestion[] = internalStaff.map((s) => ({
+      key: `staff-${s.id}`,
+      kind: "personal",
+      name: s.fullName,
+      identification: s.identification,
+      entityLabel: `${s.roleLabel} — Unidad Educativa San José`,
+      email: s.email,
+      badgeLabel: s.roleLabel,
+      subtitle: `${s.identification ? `CI: ${s.identification} • ` : ""}${s.email || "Sin correo"}`,
+      searchBlob: normalizeText(
+        `${s.fullName} ${s.identification} ${s.roleLabel} ${s.email}`
+      ),
+    }));
+
+    const repItems: UnifiedPersonSuggestion[] = registeredRepresentatives.map(
+      (r) => ({
+        key: `rep-${r.id}`,
+        kind: "representante",
+        name: r.repName,
+        identification: r.repIdNumber,
+        entityLabel: `Representante Legal — Est.: ${r.studentName} (${r.gradeCourse})`,
+        email: r.repEmail,
+        badgeLabel: "Representante Legal",
+        subtitle: `Est.: ${r.studentName} (${r.gradeCourse}) • CI Est.: ${r.studentIdNumber} • ${r.repEmail}`,
+        searchBlob: normalizeText(
+          `${r.repName} ${r.repIdNumber} ${r.studentName} ${r.studentIdNumber} ${r.gradeCourse} ${r.repEmail} representante`
+        ),
+      })
+    );
+
+    return [...staffItems, ...repItems];
+  }, [internalStaff, registeredRepresentatives]);
+
+  // Sugerencias en tiempo real al escribir en "Nombre del Solicitante *"
+  const liveSuggestions = useMemo(() => {
+    const q = normalizeText(requesterName);
+    if (!q) {
+      // Mostrar primero el personal institucional + primeros representantes al enfocar vacío
+      return unifiedPeople.slice(0, 8);
     }
+    const tokens = q.split(" ").filter(Boolean);
+    const matched = unifiedPeople.filter((p) =>
+      tokens.every((t) => p.searchBlob.includes(t))
+    );
+    return matched.slice(0, 10);
+  }, [requesterName, unifiedPeople]);
+
+  function applyPersonSelection(
+    person: UnifiedPersonSuggestion,
+    sourceLabel?: string
+  ) {
+    setRequestType(person.kind === "representante" ? "externa" : "interna");
+    setRequesterName(person.name);
+    setRequesterEntity(person.entityLabel);
+    if (person.email) {
+      setRecipientEmail(person.email);
+    }
+    setShowSuggestions(false);
+    setAutoLinkedHint(
+      sourceLabel ??
+        `Datos completados desde el directorio: ${person.name} (${person.badgeLabel}).`
+    );
   }
 
-  function handleSelectRegisteredRep(repRowId: string) {
-    setSelectedRepId(repRowId);
-    const found = registeredRepresentatives.find((r) => r.id === repRowId);
-    if (found) {
-      setRequesterName(found.repName);
-      setRequesterEntity(
-        `Representante • ${found.studentName} (${found.gradeCourse})`
-      );
-      if (found.repEmail) {
-        setRecipientEmail(found.repEmail);
+  // Enlace inteligente: detecta automáticamente qué representante o docente corresponde al documento elegido
+  function detectPersonForMatch(match: SemanticMatch): UnifiedPersonSuggestion | null {
+    const docText = normalizeText(
+      [
+        match.title,
+        match.file_name,
+        match.author ?? "",
+        match.summary ?? "",
+        match.chunk_text,
+      ].join(" ")
+    );
+
+    // 1. Coincidencia exacta por cédula de estudiante o representante
+    for (const r of registeredRepresentatives) {
+      if (
+        (r.studentIdNumber && docText.includes(r.studentIdNumber)) ||
+        (r.repIdNumber && docText.includes(r.repIdNumber))
+      ) {
+        return (
+          unifiedPeople.find((p) => p.key === `rep-${r.id}`) ?? null
+        );
       }
+    }
+
+    // 2. Coincidencia exacta por cédula de docente o coordinador (priorizando sobre rector/secretaria firmantes)
+    const nonSignerStaff = internalStaff.filter(
+      (s) => s.role === "docente" || s.role === "coordinador"
+    );
+    for (const s of nonSignerStaff) {
+      if (s.identification && docText.includes(s.identification)) {
+        return (
+          unifiedPeople.find((p) => p.key === `staff-${s.id}`) ?? null
+        );
+      }
+    }
+
+    // 3. Coincidencia por nombre completo (al menos 2 palabras clave del nombre) de estudiante o representante
+    const matchesByTokens = (fullName: string) => {
+      const words = normalizeText(fullName)
+        .split(" ")
+        .filter((w) => w.length >= 3);
+      if (words.length < 2) return false;
+      const hits = words.filter((w) => docText.includes(w)).length;
+      return hits >= Math.min(3, words.length);
+    };
+
+    for (const r of registeredRepresentatives) {
+      if (matchesByTokens(r.studentName) || matchesByTokens(r.repName)) {
+        return (
+          unifiedPeople.find((p) => p.key === `rep-${r.id}`) ?? null
+        );
+      }
+    }
+
+    // 4. Coincidencia por nombre de docente o coordinador
+    for (const s of nonSignerStaff) {
+      if (matchesByTokens(s.fullName)) {
+        return (
+          unifiedPeople.find((p) => p.key === `staff-${s.id}`) ?? null
+        );
+      }
+    }
+
+    // 5. Si el usuario buscó un nombre o cédula concreta en el buscador, usarlo como pista
+    const qNorm = normalizeText(searchQuery);
+    if (qNorm.length >= 3) {
+      const qTokens = qNorm.split(" ").filter((t) => t.length >= 3);
+      if (qTokens.length > 0) {
+        const fromQuery = unifiedPeople.find((p) =>
+          qTokens.every((t) => p.searchBlob.includes(t))
+        );
+        if (fromQuery) return fromQuery;
+      }
+    }
+
+    return null;
+  }
+
+  function handleSelectDocumentForDispatch(match: SemanticMatch) {
+    setSelectedDocId(match.document_id);
+    setDispatchError(null);
+    setDispatchSuccess(null);
+
+    const detected = detectPersonForMatch(match);
+    if (detected) {
+      applyPersonSelection(
+        detected,
+        `Documento enlazado automáticamente con ${detected.name} (${detected.badgeLabel}). Verifica y despacha.`
+      );
+    } else {
+      setAutoLinkedHint(
+        `Documento "${match.title}" seleccionado. Escribe el nombre del solicitante para autocompletar desde el directorio.`
+      );
     }
   }
 
@@ -147,7 +315,9 @@ export function SecretariaDispatchWorkspace({
     e.preventDefault();
     const q = searchQuery.trim();
     if (q.length < 3) {
-      setSearchError("Escribe al menos 3 caracteres para localizar el documento.");
+      setSearchError(
+        "Escribe al menos 3 caracteres (nombre, cédula o asunto) para localizar el documento."
+      );
       return;
     }
 
@@ -157,7 +327,7 @@ export function SecretariaDispatchWorkspace({
       const res = await fetch("/api/documents/search", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ query: q, threshold: 0.22, limit: 6 }),
+        body: JSON.stringify({ query: q, minSimilarity: 0.22, limit: 8 }),
       });
       const payload = (await res.json()) as {
         results?: SemanticMatch[];
@@ -207,12 +377,11 @@ export function SecretariaDispatchWorkspace({
         );
       } else {
         setDispatches((prev) => [payload.dispatch!, ...prev]);
-        setSelectedStaffId("");
-        setSelectedRepId("");
         setRequesterName("");
         setRequesterEntity("");
         setRecipientEmail("");
         setNotes("");
+        setAutoLinkedHint(null);
         setDispatchSuccess(
           payload.emailSent
             ? `Despacho ${payload.dispatch.code} enviado por correo a ${payload.dispatch.recipientEmail} con el archivo adjunto e integridad SHA-256 verificada.`
@@ -260,9 +429,10 @@ export function SecretariaDispatchWorkspace({
               Búsqueda Semántica y Despacho Documental
             </h2>
             <p className="mt-1 max-w-2xl text-sm text-foreground/65">
-              Localiza expedientes, certificados, resoluciones o archivos
-              históricos con Inteligencia Artificial y registra el despacho
-              formal con código de trámite y respaldo en Excel.
+              Busca por nombre, cédula o asunto con IA para localizar el
+              documento exacto y enlazarlo automáticamente con el representante
+              o docente registrado para despacharlo por correo con sello
+              SHA-256.
             </p>
           </div>
 
@@ -276,9 +446,9 @@ export function SecretariaDispatchWorkspace({
         </div>
       </section>
 
-      {/* Grid Principal: Buscador Semántico + Formulario de Despacho */}
+      {/* Grid Principal: Buscador Híbrido IA + Formulario de Despacho */}
       <section className="grid gap-5 lg:grid-cols-12">
-        {/* Localizador Semántico */}
+        {/* Localizador Semántico + Exacto */}
         <div className="rounded-3xl border border-ue-border bg-white p-6 shadow-sm lg:col-span-6">
           <div className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-ue-crimson text-ue-gold">
@@ -289,7 +459,8 @@ export function SecretariaDispatchWorkspace({
                 Localizar Expediente o Resolución con IA
               </h3>
               <p className="text-xs text-foreground/60">
-                Acceso total de Secretaría (Público, Interno y Confidencial)
+                Busca por nombre de estudiante/docente, cédula o temática
+                (Público, Interno y Confidencial)
               </p>
             </div>
           </div>
@@ -301,7 +472,7 @@ export function SecretariaDispatchWorkspace({
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Ej.: certificado de matrícula o resolución de rectorado..."
+                placeholder="Ej.: Bernal, 0953230844, Ezequiel, certificado laboral..."
                 className="w-full rounded-xl border border-ue-border bg-background py-2.5 pl-9 pr-3 text-xs text-foreground outline-none focus:border-ue-crimson"
               />
             </div>
@@ -325,55 +496,65 @@ export function SecretariaDispatchWorkspace({
             </p>
           )}
 
-          <div className="mt-4 max-h-[340px] space-y-2.5 overflow-y-auto pr-1">
+          <div className="mt-4 max-h-[380px] space-y-2.5 overflow-y-auto pr-1">
             {matches === null ? (
               <p className="rounded-2xl border border-dashed border-ue-border bg-background/60 p-6 text-center text-xs text-ue-gray">
-                Escribe lo que solicita el usuario interno o externo para
-                localizar el documento exacto y seleccionarlo para despacho con
-                un clic.
+                Escribe un nombre, número de cédula o motivo del trámite. Al
+                seleccionar el resultado, el formulario de despacho se enlazará
+                automáticamente con el solicitante y su correo.
               </p>
             ) : matches.length === 0 ? (
               <p className="rounded-2xl border border-dashed border-ue-border bg-background/60 p-6 text-center text-xs text-ue-gray">
                 No se encontraron documentos con esa consulta.
               </p>
             ) : (
-              matches.map((m) => (
-                <div
-                  key={m.document_id}
-                  className="rounded-2xl border border-ue-border bg-background/60 p-3.5 text-xs"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="rounded-full bg-ue-crimson px-2 py-0.5 font-mono text-[10px] font-bold text-ue-gold">
-                      {Math.round(m.similarity * 100)}% relevancia
-                    </span>
-                    <span className="font-semibold text-ue-crimson">
-                      {m.document_type_name ?? "Documento"}
-                    </span>
+              matches.map((m) => {
+                const isSelected = selectedDocId === m.document_id;
+                return (
+                  <div
+                    key={m.document_id}
+                    className={`rounded-2xl border p-3.5 text-xs transition ${
+                      isSelected
+                        ? "border-ue-crimson bg-ue-crimson-soft/25 shadow-xs"
+                        : "border-ue-border bg-background/60"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="rounded-full bg-ue-crimson px-2 py-0.5 font-mono text-[10px] font-bold text-ue-gold">
+                        {Math.round(m.similarity * 100)}% relevancia
+                      </span>
+                      <span className="font-semibold text-ue-crimson">
+                        {m.document_type_name ?? "Documento"}
+                      </span>
+                    </div>
+                    <p className="mt-1.5 font-bold text-foreground">{m.title}</p>
+                    <p className="mt-1 line-clamp-2 text-[11px] text-foreground/70">
+                      &ldquo;{m.chunk_text.slice(0, 170)}...&rdquo;
+                    </p>
+                    <div className="mt-2.5 flex items-center justify-between gap-2">
+                      <a
+                        href={`/api/documents/${m.document_id}/download`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-[11px] font-bold text-ue-crimson hover:underline"
+                      >
+                        <Download className="h-3 w-3" />
+                        Descargar
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => handleSelectDocumentForDispatch(m)}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-ue-crimson px-3 py-1.5 text-[11px] font-bold text-white hover:bg-ue-crimson-dark"
+                      >
+                        <Link2 className="h-3 w-3 text-ue-gold" />
+                        {isSelected
+                          ? "Enlazado para Despacho"
+                          : "Enlazar a Despacho"}
+                      </button>
+                    </div>
                   </div>
-                  <p className="mt-1.5 font-bold text-foreground">{m.title}</p>
-                  <p className="mt-1 line-clamp-2 text-[11px] text-foreground/70">
-                    &ldquo;{m.chunk_text.slice(0, 160)}...&rdquo;
-                  </p>
-                  <div className="mt-2.5 flex items-center justify-between gap-2">
-                    <a
-                      href={`/api/documents/${m.document_id}/download`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-[11px] font-bold text-ue-crimson hover:underline"
-                    >
-                      <Download className="h-3 w-3" />
-                      Descargar
-                    </a>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedDocId(m.document_id)}
-                      className="rounded-lg bg-ue-crimson px-2.5 py-1 text-[11px] font-bold text-white hover:bg-ue-crimson-dark"
-                    >
-                      Seleccionar para Despacho
-                    </button>
-                  </div>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         </div>
@@ -389,11 +570,27 @@ export function SecretariaDispatchWorkspace({
                 Registrar Despacho Oficial
               </h3>
               <p className="text-xs text-foreground/60">
-                Emite código de trámite trazable y registra la entrega en
-                bitácora
+                Emite código de trámite trazable y envía el documento adjunto
               </p>
             </div>
           </div>
+
+          {autoLinkedHint && (
+            <div className="mt-3 flex items-start justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/90 px-3 py-2 text-[11px] font-medium text-emerald-900">
+              <div className="flex items-start gap-2">
+                <Link2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-700" />
+                <span>{autoLinkedHint}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAutoLinkedHint(null)}
+                className="rounded p-0.5 text-emerald-700 hover:bg-emerald-100"
+                aria-label="Cerrar aviso"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
 
           <form onSubmit={handleRegisterDispatch} className="mt-4 space-y-3.5">
             <div>
@@ -425,11 +622,9 @@ export function SecretariaDispatchWorkspace({
                 </label>
                 <select
                   value={requestType}
-                  onChange={(e) => {
-                    const nextType = e.target.value as DispatchRequestType;
-                    setRequestType(nextType);
-                    setSelectedStaffId("");
-                  }}
+                  onChange={(e) =>
+                    setRequestType(e.target.value as DispatchRequestType)
+                  }
                   className="mt-1 w-full rounded-xl border border-ue-border bg-background px-3 py-2 text-xs outline-none focus:border-ue-crimson"
                 >
                   <option value="externa">
@@ -462,66 +657,100 @@ export function SecretariaDispatchWorkspace({
               </div>
             </div>
 
-            {requestType === "externa" && registeredRepresentatives.length > 0 && (
-              <div>
-                <label className="block text-xs font-semibold text-ue-crimson">
-                  Autocompletar Representante registrado (opcional)
-                </label>
-                <select
-                  value={selectedRepId}
-                  onChange={(e) => handleSelectRegisteredRep(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-ue-crimson/30 bg-ue-crimson-soft/25 px-3 py-2 text-xs font-medium text-foreground outline-none focus:border-ue-crimson"
-                >
-                  <option value="">
-                    — Seleccionar representante del directorio (o llenar abajo manualmente) —
-                  </option>
-                  {registeredRepresentatives.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.repName} • Est.: {r.studentName} ({r.gradeCourse}) —{" "}
-                      {r.repEmail}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            {requestType === "interna" && internalStaff.length > 0 && (
-              <div>
-                <label className="block text-xs font-semibold text-ue-crimson">
-                  Autocompletar funcionario registrado (opcional)
-                </label>
-                <select
-                  value={selectedStaffId}
-                  onChange={(e) => handleSelectInternalStaff(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-ue-crimson/30 bg-ue-crimson-soft/25 px-3 py-2 text-xs font-medium text-foreground outline-none focus:border-ue-crimson"
-                >
-                  <option value="">
-                    — Seleccionar docente, coordinador o directivo —
-                  </option>
-                  {internalStaff.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.fullName} ({s.roleLabel})
-                      {s.email ? ` • ${s.email}` : ""}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
+            {/* Nombre del Solicitante con autocompletado inteligente en tiempo real */}
             <div className="grid gap-3 sm:grid-cols-2">
-              <div>
+              <div className="relative">
                 <label className="block text-xs font-semibold text-foreground/75">
                   Nombre del Solicitante *
                 </label>
-                <input
-                  type="text"
-                  required
-                  minLength={3}
-                  value={requesterName}
-                  onChange={(e) => setRequesterName(e.target.value)}
-                  placeholder="Ej.: Sra. Verónica Quintero / Abg. Mendoza"
-                  className="mt-1 w-full rounded-xl border border-ue-border bg-background px-3 py-2 text-xs outline-none focus:border-ue-crimson"
-                />
+                <div className="relative mt-1">
+                  <input
+                    type="text"
+                    required
+                    minLength={3}
+                    autoComplete="off"
+                    value={requesterName}
+                    onFocus={() => setShowSuggestions(true)}
+                    onBlur={() => {
+                      window.setTimeout(() => setShowSuggestions(false), 180);
+                    }}
+                    onChange={(e) => {
+                      setRequesterName(e.target.value);
+                      setShowSuggestions(true);
+                    }}
+                    placeholder="Escribe nombre o cédula (representante, estudiante o docente)..."
+                    className="w-full rounded-xl border border-ue-border bg-background px-3 py-2 pr-8 text-xs outline-none focus:border-ue-crimson"
+                  />
+                  {requesterName && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRequesterName("");
+                        setRequesterEntity("");
+                        setRecipientEmail("");
+                        setAutoLinkedHint(null);
+                      }}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-ue-gray hover:text-ue-crimson"
+                      aria-label="Limpiar solicitante"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                {/* Lista desplegable en tiempo real */}
+                {showSuggestions && liveSuggestions.length > 0 && (
+                  <div className="absolute left-0 right-0 z-30 mt-1 max-h-60 overflow-y-auto rounded-2xl border border-ue-crimson/25 bg-white p-1.5 shadow-xl">
+                    <p className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-ue-gray">
+                      Coincidencias en directorio (clic para completar
+                      Dependencia y Correo)
+                    </p>
+                    {liveSuggestions.map((person) => (
+                      <button
+                        key={person.key}
+                        type="button"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          applyPersonSelection(person);
+                        }}
+                        className="flex w-full items-start gap-2 rounded-xl px-2.5 py-2 text-left transition hover:bg-ue-crimson-soft/45"
+                      >
+                        <span
+                          className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg ${
+                            person.kind === "representante"
+                              ? "bg-ue-crimson-soft text-ue-crimson"
+                              : "bg-blue-50 text-blue-700"
+                          }`}
+                        >
+                          {person.kind === "representante" ? (
+                            <GraduationCap className="h-3.5 w-3.5" />
+                          ) : (
+                            <UserCheck className="h-3.5 w-3.5" />
+                          )}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="truncate text-xs font-bold text-foreground">
+                              {person.name}
+                            </span>
+                            <span
+                              className={`rounded-full px-1.5 py-0.5 text-[9px] font-bold ${
+                                person.kind === "representante"
+                                  ? "bg-ue-crimson-soft text-ue-crimson"
+                                  : "bg-blue-100 text-blue-800"
+                              }`}
+                            >
+                              {person.badgeLabel}
+                            </span>
+                          </div>
+                          <p className="truncate text-[10px] text-ue-gray">
+                            {person.subtitle}
+                          </p>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div>
@@ -534,7 +763,7 @@ export function SecretariaDispatchWorkspace({
                   minLength={2}
                   value={requesterEntity}
                   onChange={(e) => setRequesterEntity(e.target.value)}
-                  placeholder="Ej.: Representante Legal / Distrito 09D03"
+                  placeholder="Ej.: Representante Legal / Docente"
                   className="mt-1 w-full rounded-xl border border-ue-border bg-background px-3 py-2 text-xs outline-none focus:border-ue-crimson"
                 />
               </div>
@@ -552,7 +781,7 @@ export function SecretariaDispatchWorkspace({
                     required
                     value={recipientEmail}
                     onChange={(e) => setRecipientEmail(e.target.value)}
-                    placeholder="Ej.: representante@gmail.com (no requiere estar registrado)"
+                    placeholder="Se completa automáticamente al elegir un solicitante (o escribe uno externo)"
                     className="w-full rounded-xl border border-ue-border bg-background py-2 pl-9 pr-3 text-xs text-foreground outline-none focus:border-ue-crimson"
                   />
                 </div>

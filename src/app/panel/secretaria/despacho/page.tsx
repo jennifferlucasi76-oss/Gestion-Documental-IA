@@ -30,7 +30,7 @@ async function DespachoContent() {
       .limit(100),
     admin
       .from("profiles")
-      .select("id, full_name, role, institutional_email")
+      .select("id, full_name, role, identification, institutional_email")
       .order("full_name", { ascending: true }),
   ]);
 
@@ -50,6 +50,8 @@ async function DespachoContent() {
   const internalStaff: InternalStaffOption[] = (staffRes.data ?? []).map((p) => ({
     id: p.id,
     fullName: p.full_name || "Funcionario",
+    identification: p.identification || "",
+    role: p.role || "docente",
     roleLabel: EXCEL_ROLE_LABELS[p.role as UserRole] ?? p.role,
     email: p.institutional_email || "",
   }));
@@ -72,8 +74,10 @@ async function DespachoContent() {
         const yearLabel = yearLabelById.get(s.academicYearId);
         return {
           id: s.id,
+          repIdNumber: s.repIdNumber,
           repName: s.repName,
           repEmail: s.repEmail,
+          studentIdNumber: s.studentIdNumber,
           studentName: s.studentName,
           gradeCourse: yearLabel
             ? `${s.grade} "${s.parallel}" • ${yearLabel}`
