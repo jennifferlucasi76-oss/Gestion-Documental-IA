@@ -19,7 +19,7 @@ export async function GET(request: NextRequest) {
 
   const rawRows = Number(request.nextUrl.searchParams.get("rows") ?? "25");
   const rowCount = Number.isFinite(rawRows)
-    ? Math.min(500, Math.max(1, Math.round(rawRows)))
+    ? Math.min(5000, Math.max(1, Math.round(rawRows)))
     : 25;
 
   const yearId = request.nextUrl.searchParams.get("yearId")?.trim();

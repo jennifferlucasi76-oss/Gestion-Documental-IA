@@ -526,7 +526,7 @@ export function StudentsDirectoryManager({
     const parsed = Number(templateRowsInput);
     const rows =
       Number.isFinite(parsed) && parsed >= 1
-        ? Math.min(500, Math.round(parsed))
+        ? Math.min(5000, Math.round(parsed))
         : 25;
     const link = document.createElement("a");
     link.href = `/api/directory/students/template?rows=${rows}&yearId=${encodeURIComponent(selectedYearId)}`;
@@ -1699,7 +1699,7 @@ export function StudentsDirectoryManager({
                     <input
                       type="number"
                       min={1}
-                      max={500}
+                      max={5000}
                       value={templateRowsInput}
                       onChange={(e) => setTemplateRowsInput(e.target.value)}
                       className="w-40 rounded-xl border border-[#E2CFD3] bg-white px-3 py-2 text-sm font-semibold text-[#981018] focus:border-[#981018] focus:outline-none"
@@ -1707,10 +1707,11 @@ export function StudentsDirectoryManager({
                     <p className="mt-1 text-[11px] text-[#6F5D60]">
                       Se generarán{" "}
                       {Math.min(
-                        500,
+                        5000,
                         Math.max(1, Math.round(Number(templateRowsInput) || 25))
                       )}{" "}
-                      filas numeradas (máx. 500).
+                      filas numeradas (hasta 5,000 por archivo; sin límite por
+                      año lectivo).
                     </p>
                   </div>
                 </div>
