@@ -23,9 +23,25 @@ export const GRADE_OPTIONS = [
 
 export const PARALLEL_OPTIONS = ["A", "B", "C", "D"] as const;
 export const SHIFT_OPTIONS = ["Matutina", "Vespertina"] as const;
+export const REGIME_OPTIONS = [
+  "Costa - Galápagos",
+  "Sierra - Amazonía",
+] as const;
+
+export type StudentRecordStatus = "activo" | "retirado";
+
+export interface AcademicYearRecord {
+  id: string;
+  label: string;
+  regime: string;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
 
 export interface StudentDirectoryRecord {
   id: string;
+  academicYearId: string;
   studentIdNumber: string;
   studentName: string;
   grade: string;
@@ -35,12 +51,31 @@ export interface StudentDirectoryRecord {
   repName: string;
   repEmail: string;
   repPhone: string;
+  status: StudentRecordStatus;
+  deletedAt?: string | null;
+  deletedReason?: string | null;
+  deletedBy?: string | null;
   createdAt: string;
   updatedAt: string;
 }
 
 export interface StudentsDirectoryStore {
+  academicYears: AcademicYearRecord[];
   students: StudentDirectoryRecord[];
+}
+
+export const DEFAULT_YEAR_ID = "year-2026-2027";
+
+function createDefaultAcademicYear(): AcademicYearRecord {
+  const nowIso = new Date().toISOString();
+  return {
+    id: DEFAULT_YEAR_ID,
+    label: "2026-2027",
+    regime: "Costa - Galápagos",
+    isActive: true,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
 }
 
 export function normalizeDigits(raw: unknown): string {
@@ -63,16 +98,53 @@ export function normalizeGradeInput(raw: string): string | null {
     .trim()
     .toLowerCase()
     .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "");
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\s+/g, " ");
   if (!clean) return null;
-  const found = GRADE_OPTIONS.find(
+
+  const exact = GRADE_OPTIONS.find(
     (g) =>
       g
         .toLowerCase()
         .normalize("NFD")
         .replace(/[\u0300-\u036f]/g, "") === clean
   );
-  return found ?? null;
+  if (exact) return exact;
+
+  // Tolerancia amigable para frases en lenguaje natural (ej. "segundo de bachillerato", "decimo", "10mo")
+  const aliases: Record<string, string> = {
+    "1 egb": "1ro EGB",
+    "primero egb": "1ro EGB",
+    "2 egb": "2do EGB",
+    "segundo egb": "2do EGB",
+    "3 egb": "3ro EGB",
+    "tercero egb": "3ro EGB",
+    "4 egb": "4to EGB",
+    "cuarto egb": "4to EGB",
+    "5 egb": "5to EGB",
+    "quinto egb": "5to EGB",
+    "6 egb": "6to EGB",
+    "sexto egb": "6to EGB",
+    "7 egb": "7mo EGB",
+    "septimo egb": "7mo EGB",
+    "8 egb": "8vo EGB",
+    "octavo egb": "8vo EGB",
+    "9 egb": "9no EGB",
+    "noveno egb": "9no EGB",
+    "10 egb": "10mo EGB",
+    "decimo egb": "10mo EGB",
+    "1 bgu": "1ro BGU",
+    "primero bgu": "1ro BGU",
+    "primero de bachillerato": "1ro BGU",
+    "2 bgu": "2do BGU",
+    "segundo bgu": "2do BGU",
+    "segundo de bachillerato": "2do BGU",
+    "3 bgu": "3ro BGU",
+    "tercero bgu": "3ro BGU",
+    "tercero de bachillerato": "3ro BGU",
+  };
+
+  return aliases[clean] ?? null;
 }
 
 export function normalizeParallelInput(raw: string): string | null {
@@ -94,9 +166,16 @@ export function normalizeShiftInput(raw: string): string | null {
     .toLowerCase()
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "");
-  if (clean.startsWith("matut")) return "Matutina";
-  if (clean.startsWith("vesp")) return "Vespertina";
+  if (clean.startsWith("matut") || clean.includes("manana")) return "Matutina";
+  if (clean.startsWith("vesp") || clean.includes("tarde")) return "Vespertina";
   return null;
+}
+
+export function getActiveAcademicYear(
+  store: StudentsDirectoryStore
+): AcademicYearRecord {
+  const active = store.academicYears.find((y) => y.isActive);
+  return active ?? store.academicYears[0] ?? createDefaultAcademicYear();
 }
 
 export async function verifyDirectoryManagerCaller(): Promise<
@@ -145,17 +224,51 @@ export async function readStudentsStore(): Promise<StudentsDirectoryStore> {
     .download(STUDENTS_STORE_PATH);
 
   if (error || !data) {
-    return { students: [] };
+    return {
+      academicYears: [createDefaultAcademicYear()],
+      students: [],
+    };
   }
 
   try {
     const text = await data.text();
     const parsed = JSON.parse(text) as Partial<StudentsDirectoryStore>;
-    return {
-      students: Array.isArray(parsed.students) ? parsed.students : [],
-    };
+
+    let academicYears = Array.isArray(parsed.academicYears)
+      ? parsed.academicYears.filter((y) => y && typeof y.id === "string" && typeof y.label === "string")
+      : [];
+
+    if (academicYears.length === 0) {
+      academicYears = [createDefaultAcademicYear()];
+    }
+
+    if (!academicYears.some((y) => y.isActive)) {
+      academicYears[0] = { ...academicYears[0], isActive: true };
+    }
+
+    const validYearIds = new Set(academicYears.map((y) => y.id));
+    const fallbackYearId =
+      academicYears.find((y) => y.isActive)?.id ?? academicYears[0].id;
+
+    const rawStudents = Array.isArray(parsed.students) ? parsed.students : [];
+    const students: StudentDirectoryRecord[] = rawStudents.map((s) => ({
+      ...s,
+      academicYearId:
+        s.academicYearId && validYearIds.has(s.academicYearId)
+          ? s.academicYearId
+          : fallbackYearId,
+      status: s.status === "retirado" ? "retirado" : "activo",
+      deletedAt: s.deletedAt ?? null,
+      deletedReason: s.deletedReason ?? null,
+      deletedBy: s.deletedBy ?? null,
+    }));
+
+    return { academicYears, students };
   } catch {
-    return { students: [] };
+    return {
+      academicYears: [createDefaultAcademicYear()],
+      students: [],
+    };
   }
 }
 
@@ -176,5 +289,22 @@ export async function writeStudentsStore(
     throw new Error(
       `No se pudo guardar el directorio de estudiantes en Supabase Storage: ${error.message}`
     );
+  }
+}
+
+export async function logDirectoryAudit(params: {
+  userId: string;
+  action: string;
+  details: Record<string, unknown>;
+}): Promise<void> {
+  try {
+    const admin = createAdminClient();
+    await admin.from("audit_logs").insert({
+      user_id: params.userId,
+      action: params.action,
+      details: params.details,
+    });
+  } catch {
+    // No bloquear la operación principal si la tabla de auditoría falla
   }
 }

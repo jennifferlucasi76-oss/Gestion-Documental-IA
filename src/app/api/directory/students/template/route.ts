@@ -6,6 +6,8 @@ import {
   GRADE_OPTIONS,
   PARALLEL_OPTIONS,
   SHIFT_OPTIONS,
+  getActiveAcademicYear,
+  readStudentsStore,
   verifyDirectoryManagerCaller,
 } from "@/lib/students-store";
 
@@ -20,6 +22,12 @@ export async function GET(request: NextRequest) {
     ? Math.min(500, Math.max(1, Math.round(rawRows)))
     : 25;
 
+  const yearId = request.nextUrl.searchParams.get("yearId")?.trim();
+  const store = await readStudentsStore();
+  const targetYear =
+    store.academicYears.find((y) => y.id === yearId) ??
+    getActiveAcademicYear(store);
+
   const workbook = new ExcelJS.Workbook();
   workbook.creator = "Unidad Educativa San José - SGDI-IA";
   workbook.created = new Date();
@@ -28,7 +36,6 @@ export async function GET(request: NextRequest) {
     views: [{ state: "frozen", ySplit: 6, showGridLines: false }],
   });
 
-  // Hoja oculta con catálogos para listas desplegables compatibles con Excel en español
   const catalogsSheet = workbook.addWorksheet("Catalogos", {
     state: "veryHidden",
   });
@@ -43,26 +50,34 @@ export async function GET(request: NextRequest) {
   });
 
   sheet.columns = [
-    { width: 6 },  // A: N°
-    { width: 18 }, // B: Cédula Estudiante
-    { width: 30 }, // C: Nombres Estudiante
-    { width: 14 }, // D: Curso / Grado
-    { width: 11 }, // E: Paralelo
-    { width: 14 }, // F: Jornada
-    { width: 20 }, // G: Cédula Representante
-    { width: 30 }, // H: Nombres Representante
-    { width: 30 }, // I: Correo Representante
-    { width: 18 }, // J: Teléfono Representante
+    { width: 6 },
+    { width: 18 },
+    { width: 30 },
+    { width: 14 },
+    { width: 11 },
+    { width: 14 },
+    { width: 20 },
+    { width: 30 },
+    { width: 30 },
+    { width: 18 },
   ];
 
-  // Encabezado carmesí institucional (Filas 1-3)
   sheet.mergeCells("A1:J3");
   const titleCell = sheet.getCell("A1");
   titleCell.value =
-    "          UNIDAD EDUCATIVA SAN JOSÉ — GUAYAQUIL\n" +
-    "          FORMATO OFICIAL DE REGISTRO DE ESTUDIANTES Y REPRESENTANTES LEGALES (SGDI-IA)";
-  titleCell.font = { name: "Calibri", size: 13, bold: true, color: { argb: "FFFFFFFF" } };
-  titleCell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF981018" } };
+    `          UNIDAD EDUCATIVA SAN JOSÉ — GUAYAQUIL\n` +
+    `          PADRÓN OFICIAL DE ESTUDIANTES Y REPRESENTANTES — AÑO LECTIVO ${targetYear.label.toUpperCase()} (${targetYear.regime})`;
+  titleCell.font = {
+    name: "Calibri",
+    size: 12.5,
+    bold: true,
+    color: { argb: "FFFFFFFF" },
+  };
+  titleCell.fill = {
+    type: "pattern",
+    pattern: "solid",
+    fgColor: { argb: "FF981018" },
+  };
   titleCell.alignment = { vertical: "middle", horizontal: "left", wrapText: true };
   sheet.getRow(1).height = 22;
   sheet.getRow(2).height = 22;
@@ -83,17 +98,23 @@ export async function GET(request: NextRequest) {
     // Continuar sin logo si no existe
   }
 
-  // Cinta dorada con instrucciones (Fila 4)
   sheet.mergeCells("A4:J4");
   const info = sheet.getCell("A4");
-  info.value =
-    "Instrucciones: Cédulas y teléfonos deben tener exactamente 10 dígitos (formato texto). Use las listas desplegables en Curso, Paralelo y Jornada. Un mismo representante puede repetirse si tiene varios hijos.";
-  info.font = { name: "Calibri", size: 9.5, italic: true, color: { argb: "FF594300" } };
-  info.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF8D000" } };
+  info.value = `Año Lectivo ${targetYear.label} • Cédulas y teléfonos deben tener exactamente 10 dígitos (formato texto). Use las listas desplegables en Curso, Paralelo y Jornada.`;
+  info.font = {
+    name: "Calibri",
+    size: 9.5,
+    italic: true,
+    color: { argb: "FF594300" },
+  };
+  info.fill = {
+    type: "pattern",
+    pattern: "solid",
+    fgColor: { argb: "FFF8D000" },
+  };
   info.alignment = { vertical: "middle", horizontal: "left" };
   sheet.getRow(4).height = 22;
 
-  // Sub-encabezado de Bloques (Fila 5)
   sheet.mergeCells("A5:F5");
   const bEst = sheet.getCell("A5");
   bEst.value = "DATOS DEL ESTUDIANTE";
@@ -109,7 +130,6 @@ export async function GET(request: NextRequest) {
   bRep.alignment = { vertical: "middle", horizontal: "center" };
   sheet.getRow(5).height = 21;
 
-  // Encabezados de columna (Fila 6)
   const headers = [
     "N°",
     "Cédula Estudiante *",
@@ -136,7 +156,6 @@ export async function GET(request: NextRequest) {
     };
   });
 
-  // Filas de ingreso numeradas con formato texto en cédulas/teléfonos y dropdowns
   const startRow = 7;
   for (let i = 0; i < rowCount; i++) {
     const rIdx = startRow + i;
@@ -147,12 +166,10 @@ export async function GET(request: NextRequest) {
     row.getCell(1).value = i + 1;
     row.getCell(1).alignment = { vertical: "middle", horizontal: "center" };
 
-    // Forzar formato texto para preservar ceros iniciales de cédulas/teléfonos (ej. 09...)
     row.getCell(2).numFmt = "@";
     row.getCell(7).numFmt = "@";
     row.getCell(10).numFmt = "@";
 
-    // Listas desplegables
     row.getCell(4).dataValidation = {
       type: "list",
       allowBlank: true,
@@ -194,13 +211,14 @@ export async function GET(request: NextRequest) {
     }
   }
 
+  const safeYearSlug = targetYear.label.replace(/[^a-zA-Z0-9_-]/g, "_");
   const buffer = await workbook.xlsx.writeBuffer();
   return new NextResponse(buffer, {
     status: 200,
     headers: {
       "Content-Type":
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      "Content-Disposition": `attachment; filename="Formato_Estudiantes_Representantes_UE_San_Jose_${rowCount}.xlsx"`,
+      "Content-Disposition": `attachment; filename="Formato_Estudiantes_${safeYearSlug}_${rowCount}.xlsx"`,
       "Cache-Control": "no-store",
     },
   });

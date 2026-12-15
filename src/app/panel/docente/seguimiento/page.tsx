@@ -91,14 +91,32 @@ async function SeguimientoEstudiantilContent() {
     title: d.title,
   }));
 
-  // LOPDP: solo se pasan datos académicos básicos del estudiante (sin teléfonos ni correos privados de los padres)
+  // LOPDP: solo se pasan datos académicos básicos de estudiantes activos (sin teléfonos ni correos privados de los padres)
+  const yearLabelById = new Map(
+    studentsStore.academicYears.map((y) => [y.id, y.label])
+  );
+  const activeYearId =
+    studentsStore.academicYears.find((y) => y.isActive)?.id ?? "";
+
   const directoryStudents: DirectoryStudentBasicOption[] =
-    studentsStore.students.map((s) => ({
-      id: s.id,
-      studentIdNumber: s.studentIdNumber,
-      studentName: s.studentName,
-      gradeCourse: `${s.grade} "${s.parallel}"`,
-    }));
+    studentsStore.students
+      .filter((s) => s.status !== "retirado")
+      .sort((a, b) => {
+        const aIsActive = a.academicYearId === activeYearId ? 0 : 1;
+        const bIsActive = b.academicYearId === activeYearId ? 0 : 1;
+        return aIsActive - bIsActive;
+      })
+      .map((s) => {
+        const yearLabel = yearLabelById.get(s.academicYearId);
+        return {
+          id: s.id,
+          studentIdNumber: s.studentIdNumber,
+          studentName: s.studentName,
+          gradeCourse: yearLabel
+            ? `${s.grade} "${s.parallel}" (${yearLabel})`
+            : `${s.grade} "${s.parallel}"`,
+        };
+      });
 
   return (
     <RoleDashboardShell

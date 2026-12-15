@@ -2,8 +2,10 @@ import crypto from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import ExcelJS from "exceljs";
 import {
+  getActiveAcademicYear,
   isValidEmailAddress,
   isValidTenDigitId,
+  logDirectoryAudit,
   normalizeDigits,
   normalizeGradeInput,
   normalizeParallelInput,
@@ -60,6 +62,7 @@ export async function POST(request: NextRequest) {
 
   const file = formData.get("file");
   const dryRun = String(formData.get("dryRun") ?? "") === "true";
+  const requestedYearId = String(formData.get("academicYearId") ?? "").trim();
 
   if (!(file instanceof File)) {
     return NextResponse.json(
@@ -110,12 +113,30 @@ export async function POST(request: NextRequest) {
   }
 
   const store = await readStudentsStore();
-  const existingIds = new Set(store.students.map((s) => s.studentIdNumber));
-  const seenInFile = new Set<string>();
+  const targetYear =
+    store.academicYears.find((y) => y.id === requestedYearId) ??
+    getActiveAcademicYear(store);
 
+  // Unicidad solo dentro del año lectivo seleccionado
+  const existingInYearMap = new Map<string, StudentDirectoryRecord>();
+  for (const s of store.students) {
+    if (s.academicYearId === targetYear.id) {
+      existingInYearMap.set(s.studentIdNumber, s);
+    }
+  }
+
+  const seenInFile = new Set<string>();
   const issues: BulkStudentIssue[] = [];
-  const validNewRows: Omit<StudentDirectoryRecord, "id" | "createdAt" | "updatedAt">[] = [];
-  const existingMatches: Array<{ rowNumber: number; studentIdNumber: string; studentName: string }> = [];
+  const validNewRows: Omit<
+    StudentDirectoryRecord,
+    "id" | "academicYearId" | "status" | "deletedAt" | "deletedReason" | "deletedBy" | "createdAt" | "updatedAt"
+  >[] = [];
+  const existingMatches: Array<{
+    rowNumber: number;
+    studentIdNumber: string;
+    studentName: string;
+    inTrash: boolean;
+  }> = [];
   let totalDataRows = 0;
 
   for (let r = headerRowIdx + 1; r <= sheet.rowCount; r++) {
@@ -130,7 +151,6 @@ export async function POST(request: NextRequest) {
     const rawRepEmail = cellToString(row.getCell(9).value);
     const rawRepPhone = cellToString(row.getCell(10).value);
 
-    // Ignorar filas totalmente vacías (solo tienen N° en columna A)
     const hasAnyInput = [
       rawStudentId,
       rawStudentName,
@@ -174,7 +194,9 @@ export async function POST(request: NextRequest) {
       );
     }
     if (!shift) {
-      rowErrors.push(`Jornada inválida ("${rawShift}"): debe ser Matutina o Vespertina.`);
+      rowErrors.push(
+        `Jornada inválida ("${rawShift}"): debe ser Matutina o Vespertina.`
+      );
     }
     if (!isValidTenDigitId(repIdNumber)) {
       rowErrors.push(
@@ -213,11 +235,13 @@ export async function POST(request: NextRequest) {
       continue;
     }
 
-    if (existingIds.has(studentIdNumber)) {
+    const existing = existingInYearMap.get(studentIdNumber);
+    if (existing) {
       existingMatches.push({
         rowNumber: r,
         studentIdNumber,
         studentName: rawStudentName,
+        inTrash: existing.status === "retirado",
       });
       continue;
     }
@@ -236,6 +260,7 @@ export async function POST(request: NextRequest) {
   }
 
   const summary = {
+    academicYearLabel: targetYear.label,
     totalRows: totalDataRows,
     newCount: validNewRows.length,
     existingCount: existingMatches.length,
@@ -274,8 +299,7 @@ export async function POST(request: NextRequest) {
   if (validNewRows.length === 0) {
     return NextResponse.json(
       {
-        error:
-          "Todos los estudiantes de este Excel ya están registrados en el sistema (0 nuevos para agregar).",
+        error: `Todos los estudiantes de este Excel ya están registrados en el año lectivo ${targetYear.label} (0 nuevos para agregar).`,
         summary,
         existingMatches,
       },
@@ -286,7 +310,12 @@ export async function POST(request: NextRequest) {
   const nowIso = new Date().toISOString();
   const createdRecords: StudentDirectoryRecord[] = validNewRows.map((item) => ({
     id: crypto.randomUUID(),
+    academicYearId: targetYear.id,
     ...item,
+    status: "activo",
+    deletedAt: null,
+    deletedReason: null,
+    deletedBy: null,
     createdAt: nowIso,
     updatedAt: nowIso,
   }));
@@ -294,9 +323,20 @@ export async function POST(request: NextRequest) {
   store.students = [...createdRecords, ...store.students];
   await writeStudentsStore(store);
 
+  await logDirectoryAudit({
+    userId: auth.userId,
+    action: "STUDENT_BULK_IMPORT",
+    details: {
+      academicYear: targetYear.label,
+      createdCount: createdRecords.length,
+      skippedExistingCount: existingMatches.length,
+    },
+  });
+
   return NextResponse.json(
     {
       ok: true,
+      academicYearLabel: targetYear.label,
       createdCount: createdRecords.length,
       skippedExistingCount: existingMatches.length,
       createdStudents: createdRecords,

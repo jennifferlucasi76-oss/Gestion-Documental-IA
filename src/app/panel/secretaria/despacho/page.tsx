@@ -54,14 +54,32 @@ async function DespachoContent() {
     email: p.institutional_email || "",
   }));
 
+  const yearLabelById = new Map(
+    studentsStore.academicYears.map((y) => [y.id, y.label])
+  );
+  const activeYearId =
+    studentsStore.academicYears.find((y) => y.isActive)?.id ?? "";
+
   const registeredRepresentatives: RegisteredRepresentativeOption[] =
-    studentsStore.students.map((s) => ({
-      id: s.id,
-      repName: s.repName,
-      repEmail: s.repEmail,
-      studentName: s.studentName,
-      gradeCourse: `${s.grade} "${s.parallel}"`,
-    }));
+    studentsStore.students
+      .filter((s) => s.status !== "retirado")
+      .sort((a, b) => {
+        const aIsActive = a.academicYearId === activeYearId ? 0 : 1;
+        const bIsActive = b.academicYearId === activeYearId ? 0 : 1;
+        return aIsActive - bIsActive;
+      })
+      .map((s) => {
+        const yearLabel = yearLabelById.get(s.academicYearId);
+        return {
+          id: s.id,
+          repName: s.repName,
+          repEmail: s.repEmail,
+          studentName: s.studentName,
+          gradeCourse: yearLabel
+            ? `${s.grade} "${s.parallel}" • ${yearLabel}`
+            : `${s.grade} "${s.parallel}"`,
+        };
+      });
 
   return (
     <RoleDashboardShell
