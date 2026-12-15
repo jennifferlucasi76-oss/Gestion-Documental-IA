@@ -137,6 +137,7 @@ export function StudentsDirectoryManager({
     );
     return new Set(existing?.courseKeys ?? []);
   });
+  const [editingTeacherModalOpen, setEditingTeacherModalOpen] = useState(false);
   const [savingAssignment, setSavingAssignment] = useState(false);
 
   // Modal de Año Lectivo (crear, editar o confirmar eliminación)
@@ -311,9 +312,10 @@ export function StudentsDirectoryManager({
     setDraftCourseKeys(new Set(found?.courseKeys ?? []));
   };
 
-  const handleSelectTeacher = (teacherId: string) => {
+  const handleOpenEditTeacherCourses = (teacherId: string) => {
     setSelectedTeacherId(teacherId);
     loadTeacherDraft(teacherId, selectedYearId);
+    setEditingTeacherModalOpen(true);
   };
 
   const toggleDraftCourse = (courseKey: string) => {
@@ -352,6 +354,7 @@ export function StudentsDirectoryManager({
       if (data.assignments) {
         setTeacherAssignments(data.assignments);
       }
+      setEditingTeacherModalOpen(false);
       setFeedback({
         type: "success",
         text: `Asignación guardada para ${selectedTeacher?.fullName ?? "el docente"} en Año Lectivo ${selectedYear?.label ?? ""}: ${draftCourseKeys.size} curso(s) (${draftStudentsTotal} estudiantes autorizados bajo LOPDP).`,
@@ -2032,14 +2035,21 @@ export function StudentsDirectoryManager({
                 estudiantes para ver los cursos y paralelos disponibles.
               </div>
             ) : (
-              <div className="grid gap-5 lg:grid-cols-12">
-                {/* Columna Izquierda: Selector de Docente */}
-                <div className="rounded-2xl border border-[#F0E2E5] bg-[#FDFBFA] p-4 lg:col-span-4">
-                  <p className="text-xs font-bold uppercase tracking-wider text-[#981018]">
-                    1. Selecciona el Docente ({registeredTeachers.length})
-                  </p>
-                  <div className="relative mt-2.5">
-                    <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#981018]/70" />
+              <div className="rounded-2xl border border-[#F0E2E5] bg-[#FDFBFA] p-4">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-wider text-[#981018]">
+                      Docentes y Carga Asignada — {selectedYear?.label} (
+                      {registeredTeachers.length})
+                    </p>
+                    <p className="mt-0.5 text-xs text-[#6F5D60]">
+                      Haz clic en <strong>Modificar</strong> en cualquier
+                      docente para asignar o cambiar sus cursos y paralelos en
+                      un emergente.
+                    </p>
+                  </div>
+                  <div className="relative w-full sm:w-72">
+                    <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#981018]/70" />
                     <input
                       type="text"
                       value={teacherSearch}
@@ -2048,208 +2058,99 @@ export function StudentsDirectoryManager({
                       className="w-full rounded-xl border border-[#E2CFD3] bg-white py-2 pl-8 pr-3 text-xs focus:border-[#981018] focus:outline-none"
                     />
                   </div>
+                </div>
 
-                  <div className="mt-3 max-h-[340px] space-y-2 overflow-y-auto pr-1">
-                    {filteredTeachersList.map((teacher) => {
+                <div className="mt-4 max-h-[380px] space-y-2.5 overflow-y-auto pr-1">
+                  {filteredTeachersList.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-[#DFC7CC] bg-white p-5 text-center text-xs text-[#6F5D60]">
+                      No se encontraron docentes que coincidan con &quot;
+                      {teacherSearch}&quot;.
+                    </div>
+                  ) : (
+                    filteredTeachersList.map((teacher) => {
                       const assigned = yearTeacherAssignments.find(
                         (a) => a.teacherId === teacher.id
                       );
-                      const assignedCoursesCount =
-                        assigned?.courseKeys.length ?? 0;
-                      const assignedStudentsCount = (
-                        assigned?.courseKeys ?? []
-                      ).reduce(
+                      const courseKeys = assigned?.courseKeys ?? [];
+                      const assignedStudentsCount = courseKeys.reduce(
                         (acc, k) => acc + (courseCountsInYear.get(k) ?? 0),
                         0
                       );
-                      const isSelected = teacher.id === selectedTeacherId;
 
-                      return (
-                        <button
-                          key={teacher.id}
-                          type="button"
-                          onClick={() => handleSelectTeacher(teacher.id)}
-                          className={`flex w-full items-start gap-2.5 rounded-xl border p-3 text-left transition ${
-                            isSelected
-                              ? "border-[#981018] bg-[#FFF3F4] shadow-xs"
-                              : "border-[#EADCDF] bg-white hover:border-[#981018]/40"
-                          }`}
-                        >
-                          <span
-                            className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${
-                              isSelected
-                                ? "bg-[#981018] text-[#F8D000]"
-                                : "bg-[#FAF6F7] text-[#981018]"
-                            }`}
-                          >
-                            <UserCheck className="h-3.5 w-3.5" />
-                          </span>
-                          <div className="min-w-0 flex-1">
-                            <p className="truncate text-xs font-bold text-[#1F1718]">
-                              {teacher.fullName}
-                            </p>
-                            <p className="font-mono text-[10px] text-[#6F5D60]">
-                              CI: {teacher.identification || "—"}
-                            </p>
-                            <p className="mt-1 text-[10px] font-semibold text-[#981018]">
-                              {assignedCoursesCount > 0
-                                ? `${assignedCoursesCount} curso(s) • ${assignedStudentsCount} est.`
-                                : "Sin cursos asignados"}
-                            </p>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Columna Derecha: Matriz de Cursos y Paralelos reales */}
-                <div className="rounded-2xl border border-[#F0E2E5] bg-[#FDFBFA] p-4 lg:col-span-8">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#EADCDF] pb-3">
-                    <div>
-                      <p className="text-xs font-bold uppercase tracking-wider text-[#981018]">
-                        2. Marca los Cursos / Paralelos de{" "}
-                        {selectedTeacher?.fullName ?? "—"}
-                      </p>
-                      <p className="mt-0.5 text-xs text-[#6F5D60]">
-                        Marcados:{" "}
-                        <strong className="text-[#981018]">
-                          {draftCourseKeys.size} curso(s)
-                        </strong>{" "}
-                        •{" "}
-                        <strong className="text-emerald-700">
-                          {draftStudentsTotal} estudiante(s) autorizados
-                        </strong>
-                      </p>
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      {draftCourseKeys.size > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => setDraftCourseKeys(new Set())}
-                          className="rounded-xl border border-[#E2CFD3] bg-white px-3 py-2 text-xs font-semibold text-[#5E4A4E] hover:text-[#981018]"
-                        >
-                          Limpiar
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        disabled={savingAssignment || !selectedTeacherId}
-                        onClick={() => void handleSaveTeacherAssignment()}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#981018] px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#7A0C13] disabled:opacity-55"
-                      >
-                        {savingAssignment ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin text-[#F8D000]" />
-                        ) : (
-                          <Save className="h-3.5 w-3.5 text-[#F8D000]" />
-                        )}
-                        Guardar asignación
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="mt-3 max-h-[340px] space-y-2.5 overflow-y-auto pr-1">
-                    {coursesGroupedByGrade.map((group) => (
-                      <div
-                        key={group.grade}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#EADCDF] bg-white px-3.5 py-2.5"
-                      >
-                        <span className="w-24 text-xs font-bold text-[#1F1718]">
-                          {group.grade}
-                        </span>
-                        <div className="flex flex-1 flex-wrap gap-2">
-                          {group.parallels.map((p) => {
-                            const checked = draftCourseKeys.has(p.key);
-                            return (
-                              <button
-                                key={p.key}
-                                type="button"
-                                onClick={() => toggleDraftCourse(p.key)}
-                                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
-                                  checked
-                                    ? "border-[#981018] bg-[#981018] text-white shadow-xs"
-                                    : "border-[#E2CFD3] bg-[#FAF6F7] text-[#1F1718] hover:border-[#981018]/50"
-                                }`}
-                              >
-                                <span>Paralelo &quot;{p.parallel}&quot;</span>
-                                <span
-                                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
-                                    checked
-                                      ? "bg-[#F8D000] text-[#4A3600]"
-                                      : "bg-white text-[#6F5D60]"
-                                  }`}
-                                >
-                                  {p.count} est.
-                                </span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Resumen de asignaciones del año lectivo */}
-            {yearTeacherAssignments.filter((a) => a.courseKeys.length > 0)
-              .length > 0 && (
-              <div className="rounded-2xl border border-[#EADCDF] bg-white p-4">
-                <p className="text-xs font-bold uppercase tracking-wider text-[#981018]">
-                  Resumen de Carga Docente Asignada ({selectedYear?.label})
-                </p>
-                <div className="mt-3 space-y-2">
-                  {yearTeacherAssignments
-                    .filter((a) => a.courseKeys.length > 0)
-                    .map((a) => {
-                      const totalEst = a.courseKeys.reduce(
-                        (acc, k) => acc + (courseCountsInYear.get(k) ?? 0),
-                        0
-                      );
                       return (
                         <div
-                          key={a.id}
-                          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#F2E6E8] bg-[#FDFBFA] px-3.5 py-2.5 text-xs"
+                          key={teacher.id}
+                          className="flex flex-col justify-between gap-3 rounded-2xl border border-[#EADCDF] bg-white p-4 shadow-2xs transition hover:border-[#981018]/40 sm:flex-row sm:items-center"
                         >
-                          <div>
-                            <p className="font-bold text-[#1F1718]">
-                              {a.teacherName}{" "}
-                              <span className="font-mono text-[10px] font-normal text-[#6F5D60]">
-                                (CI: {a.teacherIdentification})
-                              </span>
-                            </p>
-                            <div className="mt-1 flex flex-wrap gap-1.5">
-                              {a.courseKeys.map((k) => {
-                                const [g, p] = k.split("|");
-                                return (
-                                  <span
-                                    key={k}
-                                    className="rounded-full bg-[#FFF3F4] px-2 py-0.5 text-[10px] font-bold text-[#981018]"
-                                  >
-                                    {g} &quot;{p}&quot; (
-                                    {courseCountsInYear.get(k) ?? 0} est.)
-                                  </span>
-                                );
-                              })}
+                          <div className="flex min-w-0 flex-1 items-start gap-3">
+                            <span
+                              className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+                                courseKeys.length > 0
+                                  ? "bg-[#981018] text-[#F8D000]"
+                                  : "bg-[#FAF6F7] text-[#981018]"
+                              }`}
+                            >
+                              <UserCheck className="h-4 w-4" />
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                <p className="text-sm font-bold text-[#1F1718]">
+                                  {teacher.fullName}
+                                </p>
+                                <span className="font-mono text-[11px] text-[#6F5D60]">
+                                  (CI: {teacher.identification || "—"})
+                                </span>
+                              </div>
+
+                              {courseKeys.length > 0 ? (
+                                <div className="mt-2 flex flex-wrap gap-1.5">
+                                  {courseKeys.map((k) => {
+                                    const [g, p] = k.split("|");
+                                    return (
+                                      <span
+                                        key={k}
+                                        className="rounded-full bg-[#FFF3F4] px-2.5 py-0.5 text-[11px] font-bold text-[#981018]"
+                                      >
+                                        {g} &quot;{p}&quot; (
+                                        {courseCountsInYear.get(k) ?? 0} est.)
+                                      </span>
+                                    );
+                                  })}
+                                </div>
+                              ) : (
+                                <p className="mt-1.5 text-xs italic text-[#8A767A]">
+                                  Sin cursos asignados en este año lectivo.
+                                </p>
+                              )}
                             </div>
                           </div>
-                          <div className="flex items-center gap-2">
-                            <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-800">
-                              {totalEst} estudiantes
+
+                          <div className="flex shrink-0 flex-wrap items-center gap-2 sm:justify-end">
+                            <span
+                              className={`rounded-full px-3 py-1 text-xs font-bold ${
+                                courseKeys.length > 0
+                                  ? "bg-emerald-50 text-emerald-800"
+                                  : "bg-amber-50 text-amber-800"
+                              }`}
+                            >
+                              {courseKeys.length} curso(s) •{" "}
+                              {assignedStudentsCount} estudiantes
                             </span>
                             <button
                               type="button"
-                              onClick={() => handleSelectTeacher(a.teacherId)}
-                              className="rounded-lg border border-[#E2CFD3] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#5E4A4E] hover:border-[#981018] hover:text-[#981018]"
+                              onClick={() =>
+                                handleOpenEditTeacherCourses(teacher.id)
+                              }
+                              className="inline-flex items-center gap-1.5 rounded-xl border border-[#981018]/30 bg-[#FFF3F4] px-3.5 py-1.5 text-xs font-bold text-[#981018] transition hover:bg-[#981018] hover:text-white"
                             >
-                              Editar
+                              <Pencil className="h-3.5 w-3.5" />
+                              Modificar
                             </button>
                           </div>
                         </div>
                       );
-                    })}
+                    })
+                  )}
                 </div>
               </div>
             )}
@@ -2938,6 +2839,164 @@ export function StudentsDirectoryManager({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Emergente: Modificar Cursos Asignados a un Docente */}
+      {editingTeacherModalOpen && selectedTeacher && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+          onClick={() => {
+            if (!savingAssignment) setEditingTeacherModalOpen(false);
+          }}
+        >
+          <div
+            className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-[#EADCDF] bg-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Encabezado */}
+            <div className="flex items-start justify-between gap-3 border-b border-[#F2E6E8] bg-gradient-to-r from-[#981018] to-[#7A0C13] px-6 py-4 text-white">
+              <div className="flex items-center gap-3">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#F8D000] text-[#4A3600]">
+                  <UserCheck className="h-5 w-5" />
+                </span>
+                <div>
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#F8D000]">
+                    Asignación de Cursos • Año Lectivo {selectedYear?.label}
+                  </p>
+                  <h3 className="text-base font-bold">
+                    {selectedTeacher.fullName}
+                  </h3>
+                  <p className="font-mono text-[11px] text-white/80">
+                    CI: {selectedTeacher.identification || "—"}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={savingAssignment}
+                onClick={() => setEditingTeacherModalOpen(false)}
+                className="rounded-xl p-1.5 text-white/80 transition hover:bg-white/15 hover:text-white"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {/* Resumen de cursos marcados */}
+            <div className="border-b border-[#F2E6E8] bg-[#FDFBFA] px-6 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs text-[#5E4A4E]">
+                  Cursos seleccionados:{" "}
+                  <strong className="text-[#981018]">
+                    {draftCourseKeys.size} curso(s)
+                  </strong>{" "}
+                  •{" "}
+                  <strong className="text-emerald-700">
+                    {draftStudentsTotal} estudiante(s) autorizados
+                  </strong>
+                </p>
+                {draftCourseKeys.size > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setDraftCourseKeys(new Set())}
+                    className="text-xs font-semibold text-[#981018] hover:underline"
+                  >
+                    Limpiar selección
+                  </button>
+                )}
+              </div>
+
+              {draftCourseKeys.size > 0 && (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {Array.from(draftCourseKeys).map((k) => {
+                    const [g, p] = k.split("|");
+                    return (
+                      <button
+                        key={k}
+                        type="button"
+                        onClick={() => toggleDraftCourse(k)}
+                        title="Quitar curso"
+                        className="inline-flex items-center gap-1 rounded-full bg-[#FFF3F4] px-2.5 py-0.5 text-[11px] font-bold text-[#981018] transition hover:bg-[#981018] hover:text-white"
+                      >
+                        <span>
+                          {g} &quot;{p}&quot; ({courseCountsInYear.get(k) ?? 0}{" "}
+                          est.)
+                        </span>
+                        <X className="h-3 w-3" />
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Matriz desplazable de cursos y paralelos */}
+            <div className="flex-1 space-y-2.5 overflow-y-auto px-6 py-4">
+              {coursesGroupedByGrade.map((group) => (
+                <div
+                  key={group.grade}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#EADCDF] bg-[#FDFBFA] px-3.5 py-2.5"
+                >
+                  <span className="w-24 text-xs font-bold text-[#1F1718]">
+                    {group.grade}
+                  </span>
+                  <div className="flex flex-1 flex-wrap gap-2">
+                    {group.parallels.map((p) => {
+                      const checked = draftCourseKeys.has(p.key);
+                      return (
+                        <button
+                          key={p.key}
+                          type="button"
+                          onClick={() => toggleDraftCourse(p.key)}
+                          className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+                            checked
+                              ? "border-[#981018] bg-[#981018] text-white shadow-xs"
+                              : "border-[#E2CFD3] bg-white text-[#1F1718] hover:border-[#981018]/50"
+                          }`}
+                        >
+                          <span>Paralelo &quot;{p.parallel}&quot;</span>
+                          <span
+                            className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                              checked
+                                ? "bg-[#F8D000] text-[#4A3600]"
+                                : "bg-[#FAF6F7] text-[#6F5D60]"
+                            }`}
+                          >
+                            {p.count} est.
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Pie del emergente */}
+            <div className="flex items-center justify-end gap-2 border-t border-[#F2E6E8] bg-white px-6 py-4">
+              <button
+                type="button"
+                disabled={savingAssignment}
+                onClick={() => setEditingTeacherModalOpen(false)}
+                className="rounded-xl border border-[#E2CFD3] px-4 py-2 text-xs font-semibold text-[#5E4A4E] hover:bg-[#FAF6F7]"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={savingAssignment}
+                onClick={() => void handleSaveTeacherAssignment()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#981018] px-5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#7A0C13] disabled:opacity-60"
+              >
+                {savingAssignment ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[#F8D000]" />
+                ) : (
+                  <Save className="h-3.5 w-3.5 text-[#F8D000]" />
+                )}
+                Guardar asignación
+              </button>
+            </div>
           </div>
         </div>
       )}
