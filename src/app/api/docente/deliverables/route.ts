@@ -319,6 +319,7 @@ export async function POST(request: NextRequest) {
         title: finalTitle,
         originalFileName: file.name,
         extractedText,
+        docxBuffer: originalBuffer,
         deliverableTypeLabel: DELIVERABLE_TYPE_LABELS[resolvedType],
         docenteName: profile.full_name || "Docente",
         docenteIdentification: profile.identification || "—",
