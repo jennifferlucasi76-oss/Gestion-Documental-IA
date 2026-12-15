@@ -4,8 +4,6 @@ import { useState, type ChangeEvent, type FormEvent } from "react";
 import {
   AlertCircle,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   Clock,
   Download,
   Eye,
@@ -13,6 +11,7 @@ import {
   FileText,
   Loader2,
   MessageSquare,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   Upload,
@@ -116,17 +115,25 @@ export function DocenteDeliverablesWorkspace({
     useState<AcademicDeliverableRecord[]>(initialDeliverables);
   const [filterStatus, setFilterStatus] = useState<"all" | ReviewStatus>("all");
 
+  // Modo de subida: Automático con IA (por lote) o Registro Manual
+  const [uploadMode, setUploadMode] = useState<"auto" | "manual">("auto");
+
   // Cola de archivos para clasificación automática con IA
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [uploading, setUploading] = useState(false);
   const [batchResults, setBatchResults] = useState<BatchOutcome[]>([]);
 
-  // Ajuste manual opcional (oculto por defecto porque la IA clasifica todo sola)
-  const [showManualOverrides, setShowManualOverrides] = useState(false);
-  const [manualType, setManualType] = useState<"" | DeliverableType>("");
-  const [manualArea, setManualArea] = useState("");
+  // Campos del modo Registro Manual
+  const [manualType, setManualType] = useState<DeliverableType>("planificacion");
+  const [manualArea, setManualArea] = useState<string>(ACADEMIC_AREAS[0]);
   const [manualGrade, setManualGrade] = useState("");
-  const [manualPeriod, setManualPeriod] = useState("");
+  const [manualPeriod, setManualPeriod] = useState(
+    "2026-2027 • Primer Trimestre"
+  );
+  const [manualTitle, setManualTitle] = useState("");
+  const [manualFile, setManualFile] = useState<File | null>(null);
+  const [manualError, setManualError] = useState<string | null>(null);
+  const [manualSuccess, setManualSuccess] = useState<string | null>(null);
 
   // Vista previa y eliminación
   const [previewDocId, setPreviewDocId] = useState<string | null>(null);
@@ -172,13 +179,6 @@ export function DocenteDeliverablesWorkspace({
       try {
         const formData = new FormData();
         formData.append("file", file);
-        if (showManualOverrides) {
-          if (manualType) formData.append("deliverableType", manualType);
-          if (manualArea.trim()) formData.append("academicArea", manualArea.trim());
-          if (manualGrade.trim()) formData.append("gradeCourse", manualGrade.trim());
-          if (manualPeriod.trim())
-            formData.append("academicPeriod", manualPeriod.trim());
-        }
 
         const res = await fetch("/api/docente/deliverables", {
           method: "POST",
@@ -246,6 +246,71 @@ export function DocenteDeliverablesWorkspace({
     }
     setSelectedFiles([]);
     setUploading(false);
+  }
+
+  async function handleSubmitManual(e: FormEvent) {
+    e.preventDefault();
+    if (!manualFile) {
+      setManualError("Adjunta el archivo .pdf o .docx del entregable.");
+      return;
+    }
+    if (manualGrade.trim().length < 2) {
+      setManualError('Indica el Curso / Paralelo (ej.: 10mo EGB "A").');
+      return;
+    }
+
+    setUploading(true);
+    setManualError(null);
+    setManualSuccess(null);
+
+    try {
+      const formData = new FormData();
+      formData.append("file", manualFile);
+      formData.append("deliverableType", manualType);
+      formData.append("academicArea", manualArea);
+      formData.append("gradeCourse", manualGrade.trim());
+      formData.append("academicPeriod", manualPeriod.trim());
+      if (manualTitle.trim()) {
+        formData.append("title", manualTitle.trim());
+      }
+
+      const res = await fetch("/api/docente/deliverables", {
+        method: "POST",
+        body: formData,
+      });
+
+      const payload = (await res.json()) as {
+        ok?: boolean;
+        deliverable?: AcademicDeliverableRecord;
+        convertedFromDocx?: boolean;
+        processingMs?: number;
+        error?: string;
+      };
+
+      if (!res.ok || !payload.deliverable) {
+        setManualError(
+          payload.error || "No se pudo subir y clasificar el entregable."
+        );
+      } else {
+        setDeliverables((prev) => [payload.deliverable!, ...prev]);
+        setManualFile(null);
+        setManualTitle("");
+        setManualGrade("");
+        const secs = payload.processingMs
+          ? ` en ${(payload.processingMs / 1000).toFixed(1)} s`
+          : "";
+        const convNote = payload.convertedFromDocx
+          ? " Convertido automáticamente de Word (.docx) a PDF institucional sellado con SHA-256."
+          : "";
+        setManualSuccess(
+          `Entregable "${payload.deliverable.title}" (v${payload.deliverable.version}) indexado con IA${secs} y enviado a revisión de ${reviewerLabel}.${convNote}`
+        );
+      }
+    } catch {
+      setManualError("Error de red al subir el entregable.");
+    } finally {
+      setUploading(false);
+    }
   }
 
   async function handleDeleteOne(id: string) {
@@ -367,252 +432,366 @@ export function DocenteDeliverablesWorkspace({
         </div>
       </section>
 
-      {/* Subida 100% Automática con IA (1 o varios archivos a la vez) */}
+      {/* Subida de Entregables con 2 opciones: Automático IA o Registro Manual */}
       <section className="rounded-3xl border border-ue-border bg-white p-6 shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-ue-border/60 pb-4">
           <div className="flex items-center gap-2.5">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-ue-crimson text-ue-gold shadow-sm">
-              <Sparkles className="h-5 w-5" />
+              {uploadMode === "auto" ? (
+                <Sparkles className="h-5 w-5" />
+              ) : (
+                <FilePlus2 className="h-5 w-5" />
+              )}
             </div>
             <div>
               <h3 className="text-base font-bold text-foreground">
-                Subir Entregables con Clasificación Automática IA
+                {uploadMode === "auto"
+                  ? "Subir Entregables con Clasificación Automática IA"
+                  : "Subir Entregable Académico (Registro Manual)"}
               </h3>
               <p className="text-xs text-foreground/60">
-                Sube 1 o hasta 15 archivos Word (.docx) o PDF a la vez — la IA
-                extrae tipo, área, curso, paralelo y período del contenido
+                {uploadMode === "auto"
+                  ? "Sube 1 o hasta 15 archivos Word (.docx) o PDF — la IA detecta tipo, área, curso, paralelo y período del contenido"
+                  : "Completa manualmente el tipo, área, curso/paralelo y período; el sistema igualmente valida con IA y convierte Word a PDF SHA-256"}
               </p>
             </div>
           </div>
 
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-600/20 bg-emerald-50 px-3 py-1 text-[11px] font-bold text-emerald-800">
-            <Sparkles className="h-3.5 w-3.5 text-emerald-600" />
-            Modo 100% Automático IA
-          </span>
+          <div className="flex rounded-xl border border-ue-border bg-background p-1">
+            <button
+              type="button"
+              disabled={uploading}
+              onClick={() => setUploadMode("auto")}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition ${
+                uploadMode === "auto"
+                  ? "bg-ue-crimson text-white shadow-xs"
+                  : "text-foreground/75 hover:text-ue-crimson"
+              }`}
+            >
+              <Sparkles
+                className={`h-3.5 w-3.5 ${
+                  uploadMode === "auto" ? "text-ue-gold" : "text-ue-crimson/70"
+                }`}
+              />
+              Automático con IA
+            </button>
+            <button
+              type="button"
+              disabled={uploading}
+              onClick={() => setUploadMode("manual")}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition ${
+                uploadMode === "manual"
+                  ? "bg-ue-crimson text-white shadow-xs"
+                  : "text-foreground/75 hover:text-ue-crimson"
+              }`}
+            >
+              <SlidersHorizontal
+                className={`h-3.5 w-3.5 ${
+                  uploadMode === "manual"
+                    ? "text-ue-gold"
+                    : "text-ue-crimson/70"
+                }`}
+              />
+              Registro Manual
+            </button>
+          </div>
         </div>
 
-        <form onSubmit={handleSubmitBatch} className="mt-4 space-y-4">
-          <div className="grid gap-4 lg:grid-cols-12">
-            <div className="lg:col-span-8">
-              <label className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-ue-crimson/35 bg-ue-crimson-soft/20 px-5 py-7 text-center transition hover:border-ue-crimson hover:bg-ue-crimson-soft/40">
-                <Upload className="h-7 w-7 text-ue-crimson" />
-                <p className="mt-2 text-sm font-bold text-foreground">
-                  Haz clic para seleccionar uno o varios entregables (.docx o .pdf)
-                </p>
-                <p className="mt-0.5 text-xs text-ue-gray">
-                  Planificaciones Microcurriculares, Registros de Calificaciones
-                  o Actas Parciales (máx. 15 por lote)
-                </p>
-                <input
-                  type="file"
-                  accept=".pdf,.docx"
-                  multiple
-                  disabled={uploading}
-                  onChange={handleFilesChange}
-                  className="hidden"
-                />
-              </label>
-            </div>
-
-            <div className="flex flex-col justify-between gap-3 lg:col-span-4">
-              <div className="rounded-2xl border border-emerald-600/20 bg-emerald-50/70 p-3.5 text-[11px] leading-relaxed text-emerald-900">
-                <p className="font-bold">¿Qué hace la IA al subir?</p>
-                <ul className="mt-1 list-disc space-y-0.5 pl-4">
-                  <li>Valida que sea un entregable docente legítimo.</li>
-                  <li>Detecta tipo, área, curso, paralelo y período.</li>
-                  <li>Convierte Word a PDF oficial sellado SHA-256.</li>
-                  <li>
-                    Asigna acceso <strong>Interno</strong> y lo envía a{" "}
-                    <strong>{reviewerLabel}</strong>.
-                  </li>
-                </ul>
+        {uploadMode === "auto" ? (
+          <form onSubmit={handleSubmitBatch} className="mt-4 space-y-4">
+            <div className="grid gap-4 lg:grid-cols-12">
+              <div className="lg:col-span-8">
+                <label className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-ue-crimson/35 bg-ue-crimson-soft/20 px-5 py-7 text-center transition hover:border-ue-crimson hover:bg-ue-crimson-soft/40">
+                  <Upload className="h-7 w-7 text-ue-crimson" />
+                  <p className="mt-2 text-sm font-bold text-foreground">
+                    Haz clic para seleccionar uno o varios entregables (.docx o
+                    .pdf)
+                  </p>
+                  <p className="mt-0.5 text-xs text-ue-gray">
+                    Planificaciones Microcurriculares, Registros de
+                    Calificaciones o Actas Parciales (máx. 15 por lote)
+                  </p>
+                  <input
+                    type="file"
+                    accept=".pdf,.docx"
+                    multiple
+                    disabled={uploading}
+                    onChange={handleFilesChange}
+                    className="hidden"
+                  />
+                </label>
               </div>
 
+              <div className="flex flex-col justify-between gap-3 lg:col-span-4">
+                <div className="rounded-2xl border border-emerald-600/20 bg-emerald-50/70 p-3.5 text-[11px] leading-relaxed text-emerald-900">
+                  <p className="font-bold">¿Qué hace la IA al subir?</p>
+                  <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                    <li>Valida que sea un entregable docente legítimo.</li>
+                    <li>Detecta tipo, área, curso, paralelo y período.</li>
+                    <li>Convierte Word a PDF oficial sellado SHA-256.</li>
+                    <li>
+                      Asigna acceso <strong>Interno</strong> y lo envía a{" "}
+                      <strong>{reviewerLabel}</strong>.
+                    </li>
+                  </ul>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={
+                    uploading || selectedFiles.length === 0 || !aiConfigured
+                  }
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-ue-crimson px-5 py-3 text-xs font-bold text-white shadow-sm transition hover:bg-ue-crimson-dark disabled:cursor-not-allowed disabled:opacity-55"
+                >
+                  {uploading ? (
+                    <Loader2 className="h-4 w-4 animate-spin text-ue-gold" />
+                  ) : (
+                    <Sparkles className="h-4 w-4 text-ue-gold" />
+                  )}
+                  {uploading
+                    ? "Analizando, convirtiendo a PDF y clasificando..."
+                    : `Subir y Clasificar ${selectedFiles.length || ""} ${
+                        selectedFiles.length === 1
+                          ? "Entregable"
+                          : "Entregables"
+                      } con IA`}
+                </button>
+              </div>
+            </div>
+
+            {/* Cola de archivos listos para subir */}
+            {selectedFiles.length > 0 && (
+              <div className="rounded-2xl border border-ue-border bg-background p-4">
+                <p className="text-xs font-bold text-foreground">
+                  Archivos listos para clasificar con IA ({selectedFiles.length}
+                  ):
+                </p>
+                <div className="mt-2.5 flex flex-wrap gap-2">
+                  {selectedFiles.map((f, idx) => (
+                    <span
+                      key={`${f.name}-${idx}`}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-ue-border bg-white px-3 py-1.5 text-xs font-medium text-foreground"
+                    >
+                      <FilePlus2 className="h-3.5 w-3.5 text-ue-crimson" />
+                      <span className="max-w-[220px] truncate">{f.name}</span>
+                      <span className="font-mono text-[10px] text-ue-gray">
+                        {(f.size / 1024).toFixed(0)} KB
+                      </span>
+                      {!uploading && (
+                        <button
+                          type="button"
+                          onClick={() => removeQueuedFile(idx)}
+                          className="text-ue-gray hover:text-ue-crimson"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Resultados en vivo del lote procesado por IA */}
+            {batchResults.length > 0 && (
+              <div className="space-y-2 rounded-2xl border border-ue-border bg-background/60 p-4">
+                <p className="text-xs font-bold uppercase tracking-wider text-ue-crimson">
+                  Resultado de Clasificación Automática IA
+                </p>
+                {batchResults.map((item, idx) => (
+                  <div
+                    key={`${item.fileName}-${idx}`}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-ue-border bg-white px-3.5 py-2.5 text-xs"
+                  >
+                    <div className="flex min-w-0 items-center gap-2">
+                      {item.status === "processing" && (
+                        <Loader2 className="h-4 w-4 shrink-0 animate-spin text-ue-crimson" />
+                      )}
+                      {item.status === "success" && (
+                        <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                      )}
+                      {item.status === "error" && (
+                        <AlertCircle className="h-4 w-4 shrink-0 text-ue-crimson" />
+                      )}
+                      {item.status === "pending" && (
+                        <Clock className="h-4 w-4 shrink-0 text-ue-gray" />
+                      )}
+                      <span className="truncate font-semibold text-foreground">
+                        {item.fileName}
+                      </span>
+                    </div>
+                    <span
+                      className={`text-[11px] ${
+                        item.status === "error"
+                          ? "font-semibold text-ue-crimson"
+                          : item.status === "success"
+                            ? "font-semibold text-emerald-700"
+                            : "text-ue-gray"
+                      }`}
+                    >
+                      {item.detail ||
+                        (item.status === "processing"
+                          ? "Leyendo documento y clasificando con OpenAI..."
+                          : "En espera...")}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </form>
+        ) : (
+          <form onSubmit={handleSubmitManual} className="mt-4 space-y-4">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div>
+                <label className="block text-xs font-semibold text-foreground/75">
+                  Tipo de Entregable *
+                </label>
+                <select
+                  value={manualType}
+                  onChange={(e) =>
+                    setManualType(e.target.value as DeliverableType)
+                  }
+                  className="mt-1 w-full rounded-xl border border-ue-border bg-background px-3 py-2 text-xs text-foreground outline-none focus:border-ue-crimson"
+                >
+                  {DELIVERABLE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-foreground/75">
+                  Área Académica *
+                </label>
+                <select
+                  value={manualArea}
+                  onChange={(e) => setManualArea(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-ue-border bg-background px-3 py-2 text-xs text-foreground outline-none focus:border-ue-crimson"
+                >
+                  {ACADEMIC_AREAS.map((area) => (
+                    <option key={area} value={area}>
+                      {area}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-foreground/75">
+                  Curso / Paralelo *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={manualGrade}
+                  onChange={(e) => setManualGrade(e.target.value)}
+                  placeholder='Ej.: 1ro BGU "A" o 10mo EGB "A"'
+                  className="mt-1 w-full rounded-xl border border-ue-border bg-background px-3 py-2 text-xs text-foreground outline-none focus:border-ue-crimson"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-foreground/75">
+                  Período Lectivo / Parcial *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={manualPeriod}
+                  onChange={(e) => setManualPeriod(e.target.value)}
+                  placeholder="2026-2027 • Primer Trimestre"
+                  className="mt-1 w-full rounded-xl border border-ue-border bg-background px-3 py-2 text-xs text-foreground outline-none focus:border-ue-crimson"
+                />
+              </div>
+            </div>
+
+            <div className="grid gap-3 lg:grid-cols-2">
+              <div>
+                <label className="block text-xs font-semibold text-foreground/75">
+                  Título del Entregable (opcional)
+                </label>
+                <input
+                  type="text"
+                  value={manualTitle}
+                  onChange={(e) => setManualTitle(e.target.value)}
+                  placeholder="Si se deja vacío se genera automáticamente según tipo y curso"
+                  className="mt-1 w-full rounded-xl border border-ue-border bg-background px-3 py-2 text-xs text-foreground outline-none focus:border-ue-crimson"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-foreground/75">
+                  Archivo del Entregable (.docx se convierte a PDF
+                  automáticamente, o .pdf) *
+                </label>
+                <label className="mt-1 flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-dashed border-ue-crimson/40 bg-ue-crimson-soft/20 px-3 py-1.5 text-xs hover:border-ue-crimson">
+                  <span className="flex min-w-0 items-center gap-2 text-foreground/80">
+                    <Upload className="h-4 w-4 shrink-0 text-ue-crimson" />
+                    <span className="truncate">
+                      {manualFile
+                        ? `${manualFile.name} (${(manualFile.size / 1024).toFixed(1)} KB)`
+                        : "Seleccionar archivo PDF o Word..."}
+                    </span>
+                  </span>
+                  <input
+                    type="file"
+                    accept=".pdf,.docx"
+                    disabled={uploading}
+                    onChange={(e) => {
+                      setManualFile(e.target.files?.[0] ?? null);
+                      setManualError(null);
+                      setManualSuccess(null);
+                      e.target.value = "";
+                    }}
+                    className="hidden"
+                  />
+                  <span className="shrink-0 rounded-lg bg-ue-crimson px-2.5 py-1 text-[11px] font-bold text-white">
+                    Explorar
+                  </span>
+                </label>
+              </div>
+            </div>
+
+            {manualError && (
+              <div className="flex items-start gap-2 rounded-xl border border-ue-crimson/30 bg-ue-crimson-soft/60 p-3 text-xs text-ue-crimson-deep">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-ue-crimson" />
+                <span>{manualError}</span>
+              </div>
+            )}
+
+            {manualSuccess && (
+              <div className="flex items-start gap-2 rounded-xl border border-emerald-600/25 bg-emerald-50 p-3 text-xs text-emerald-800">
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                <span>{manualSuccess}</span>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <p className="flex items-center gap-1.5 text-[11px] text-ue-gray">
+                <Sparkles className="h-3.5 w-3.5 text-ue-crimson" />
+                Nivel de acceso asignado automáticamente:{" "}
+                <strong>Interno</strong> (visible para ti, Secretaría y{" "}
+                {reviewerLabel}).
+              </p>
               <button
                 type="submit"
-                disabled={
-                  uploading || selectedFiles.length === 0 || !aiConfigured
-                }
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-ue-crimson px-5 py-3 text-xs font-bold text-white shadow-sm transition hover:bg-ue-crimson-dark disabled:cursor-not-allowed disabled:opacity-55"
+                disabled={uploading || !aiConfigured}
+                className="inline-flex items-center gap-2 rounded-xl bg-ue-crimson px-5 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-ue-crimson-dark disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {uploading ? (
                   <Loader2 className="h-4 w-4 animate-spin text-ue-gold" />
                 ) : (
-                  <Sparkles className="h-4 w-4 text-ue-gold" />
+                  <Upload className="h-4 w-4 text-ue-gold" />
                 )}
                 {uploading
-                  ? "Analizando, convirtiendo a PDF y clasificando..."
-                  : `Subir y Clasificar ${selectedFiles.length || ""} ${
-                      selectedFiles.length === 1 ? "Entregable" : "Entregables"
-                    } con IA`}
+                  ? "Indexando con IA y enviando..."
+                  : "Enviar Entregable a Revisión"}
               </button>
             </div>
-          </div>
-
-          {/* Toggle opcional para sobrescribir manualmente solo si el docente lo desea */}
-          <div>
-            <button
-              type="button"
-              onClick={() => setShowManualOverrides((v) => !v)}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-ue-gray transition hover:text-ue-crimson"
-            >
-              {showManualOverrides ? (
-                <ChevronUp className="h-3.5 w-3.5" />
-              ) : (
-                <ChevronDown className="h-3.5 w-3.5" />
-              )}
-              Ajuste manual opcional (solo si deseas forzar tipo, área o curso
-              en lugar de dejar que la IA los detecte)
-            </button>
-
-            {showManualOverrides && (
-              <div className="mt-3 grid gap-3 rounded-2xl border border-ue-border bg-background/70 p-4 sm:grid-cols-2 lg:grid-cols-4">
-                <div>
-                  <label className="block text-[11px] font-semibold text-foreground/75">
-                    Tipo (opcional)
-                  </label>
-                  <select
-                    value={manualType}
-                    onChange={(e) =>
-                      setManualType(e.target.value as "" | DeliverableType)
-                    }
-                    className="mt-1 w-full rounded-xl border border-ue-border bg-white px-2.5 py-2 text-xs outline-none focus:border-ue-crimson"
-                  >
-                    <option value="">Automático por IA</option>
-                    {DELIVERABLE_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-semibold text-foreground/75">
-                    Área Académica (opcional)
-                  </label>
-                  <select
-                    value={manualArea}
-                    onChange={(e) => setManualArea(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-ue-border bg-white px-2.5 py-2 text-xs outline-none focus:border-ue-crimson"
-                  >
-                    <option value="">Automático por IA</option>
-                    {ACADEMIC_AREAS.map((area) => (
-                      <option key={area} value={area}>
-                        {area}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-semibold text-foreground/75">
-                    Curso / Paralelo (opcional)
-                  </label>
-                  <input
-                    type="text"
-                    value={manualGrade}
-                    onChange={(e) => setManualGrade(e.target.value)}
-                    placeholder='Automático (ej.: 10mo EGB "A")'
-                    className="mt-1 w-full rounded-xl border border-ue-border bg-white px-2.5 py-2 text-xs outline-none focus:border-ue-crimson"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-semibold text-foreground/75">
-                    Período Lectivo (opcional)
-                  </label>
-                  <input
-                    type="text"
-                    value={manualPeriod}
-                    onChange={(e) => setManualPeriod(e.target.value)}
-                    placeholder="Automático (ej.: Primer Trimestre)"
-                    className="mt-1 w-full rounded-xl border border-ue-border bg-white px-2.5 py-2 text-xs outline-none focus:border-ue-crimson"
-                  />
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Cola de archivos listos para subir */}
-          {selectedFiles.length > 0 && (
-            <div className="rounded-2xl border border-ue-border bg-background p-4">
-              <p className="text-xs font-bold text-foreground">
-                Archivos listos para clasificar con IA ({selectedFiles.length}):
-              </p>
-              <div className="mt-2.5 flex flex-wrap gap-2">
-                {selectedFiles.map((f, idx) => (
-                  <span
-                    key={`${f.name}-${idx}`}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-ue-border bg-white px-3 py-1.5 text-xs font-medium text-foreground"
-                  >
-                    <FilePlus2 className="h-3.5 w-3.5 text-ue-crimson" />
-                    <span className="max-w-[220px] truncate">{f.name}</span>
-                    <span className="font-mono text-[10px] text-ue-gray">
-                      {(f.size / 1024).toFixed(0)} KB
-                    </span>
-                    {!uploading && (
-                      <button
-                        type="button"
-                        onClick={() => removeQueuedFile(idx)}
-                        className="text-ue-gray hover:text-ue-crimson"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </button>
-                    )}
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Resultados en vivo del lote procesado por IA */}
-          {batchResults.length > 0 && (
-            <div className="space-y-2 rounded-2xl border border-ue-border bg-background/60 p-4">
-              <p className="text-xs font-bold uppercase tracking-wider text-ue-crimson">
-                Resultado de Clasificación Automática IA
-              </p>
-              {batchResults.map((item, idx) => (
-                <div
-                  key={`${item.fileName}-${idx}`}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-ue-border bg-white px-3.5 py-2.5 text-xs"
-                >
-                  <div className="flex min-w-0 items-center gap-2">
-                    {item.status === "processing" && (
-                      <Loader2 className="h-4 w-4 shrink-0 animate-spin text-ue-crimson" />
-                    )}
-                    {item.status === "success" && (
-                      <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
-                    )}
-                    {item.status === "error" && (
-                      <AlertCircle className="h-4 w-4 shrink-0 text-ue-crimson" />
-                    )}
-                    {item.status === "pending" && (
-                      <Clock className="h-4 w-4 shrink-0 text-ue-gray" />
-                    )}
-                    <span className="truncate font-semibold text-foreground">
-                      {item.fileName}
-                    </span>
-                  </div>
-                  <span
-                    className={`text-[11px] ${
-                      item.status === "error"
-                        ? "font-semibold text-ue-crimson"
-                        : item.status === "success"
-                          ? "font-semibold text-emerald-700"
-                          : "text-ue-gray"
-                    }`}
-                  >
-                    {item.detail ||
-                      (item.status === "processing"
-                        ? "Leyendo documento y clasificando con OpenAI..."
-                        : "En espera...")}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </form>
+          </form>
+        )}
       </section>
 
       {/* Historial de Mis Entregables */}
