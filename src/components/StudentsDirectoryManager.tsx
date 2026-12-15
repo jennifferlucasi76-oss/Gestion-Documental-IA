@@ -4,7 +4,9 @@ import { useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   ArchiveRestore,
+  ArrowDownAZ,
   ArrowRight,
+  ArrowUpZA,
   CalendarDays,
   CheckCircle2,
   Download,
@@ -144,9 +146,10 @@ export function StudentsDirectoryManager({
   const [importing, setImporting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Filtros en tiempo real y selección múltiple
+  // Filtros en tiempo real, orden alfabético y selección múltiple
   const [searchTerm, setSearchTerm] = useState("");
   const [gradeFilter, setGradeFilter] = useState("all");
+  const [sortOrder, setSortOrder] = useState<"asc" | "desc">("asc");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [busyAction, setBusyAction] = useState(false);
 
@@ -215,16 +218,23 @@ export function StudentsDirectoryManager({
       .normalize("NFD")
       .replace(/[\u0300-\u036f]/g, "");
 
-    return currentTabStudents.filter((s) => {
-      if (gradeFilter !== "all" && s.grade !== gradeFilter) return false;
-      if (!q) return true;
-      const haystack = `${s.studentName} ${s.studentIdNumber} ${s.grade} ${s.parallel} ${s.shift} ${s.repName} ${s.repIdNumber} ${s.repEmail} ${s.repPhone} ${s.deletedReason ?? ""}`
-        .toLowerCase()
-        .normalize("NFD")
-        .replace(/[\u0300-\u036f]/g, "");
-      return haystack.includes(q);
-    });
-  }, [currentTabStudents, searchTerm, gradeFilter]);
+    return currentTabStudents
+      .filter((s) => {
+        if (gradeFilter !== "all" && s.grade !== gradeFilter) return false;
+        if (!q) return true;
+        const haystack = `${s.studentName} ${s.studentIdNumber} ${s.grade} ${s.parallel} ${s.shift} ${s.repName} ${s.repIdNumber} ${s.repEmail} ${s.repPhone} ${s.deletedReason ?? ""}`
+          .toLowerCase()
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "");
+        return haystack.includes(q);
+      })
+      .sort((a, b) => {
+        const cmp = a.studentName.localeCompare(b.studentName, "es", {
+          sensitivity: "base",
+        });
+        return sortOrder === "asc" ? cmp : -cmp;
+      });
+  }, [currentTabStudents, searchTerm, gradeFilter, sortOrder]);
 
   const allFilteredSelected =
     filteredStudents.length > 0 &&
@@ -1909,6 +1919,27 @@ export function StudentsDirectoryManager({
                 </option>
               ))}
             </select>
+
+            <button
+              type="button"
+              onClick={() =>
+                setSortOrder((prev) => (prev === "asc" ? "desc" : "asc"))
+              }
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#E2CFD3] bg-white px-3.5 py-2.5 text-xs font-semibold text-[#1F1718] transition hover:border-[#981018] hover:text-[#981018]"
+              title="Alternar orden alfabético ascendente / descendente"
+            >
+              {sortOrder === "asc" ? (
+                <>
+                  <ArrowDownAZ className="h-4 w-4 text-[#981018]" />
+                  Orden A–Z
+                </>
+              ) : (
+                <>
+                  <ArrowUpZA className="h-4 w-4 text-[#981018]" />
+                  Orden Z–A
+                </>
+              )}
+            </button>
 
             <span className="text-xs font-semibold text-[#6F5D60]">
               Mostrando {filteredStudents.length} de {currentTabStudents.length}

@@ -133,12 +133,12 @@ export async function GET(request: NextRequest) {
   const headers = [
     "N°",
     "Cédula Estudiante *",
-    "Nombres Estudiante *",
+    "Apellidos y Nombres Estudiante *",
     "Curso / Grado *",
     "Paralelo *",
     "Jornada *",
     "Cédula Representante *",
-    "Nombres Representante *",
+    "Apellidos y Nombres Representante *",
     "Correo Representante *",
     "Teléfono Representante *",
   ];
@@ -210,6 +210,12 @@ export async function GET(request: NextRequest) {
       };
     }
   }
+
+  // Habilitar autofiltro en la fila 6 para ordenar A-Z / Z-A en Excel
+  sheet.autoFilter = {
+    from: { row: 6, column: 1 },
+    to: { row: startRow + rowCount - 1, column: 10 },
+  };
 
   const safeYearSlug = targetYear.label.replace(/[^a-zA-Z0-9_-]/g, "_");
   const buffer = await workbook.xlsx.writeBuffer();
