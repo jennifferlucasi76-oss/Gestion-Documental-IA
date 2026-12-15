@@ -4,6 +4,7 @@ import Link from "next/link";
 import {
   BarChart3,
   BookOpen,
+  BookOpenCheck,
   Brain,
   ClipboardCheck,
   Clock,
@@ -70,7 +71,8 @@ export function RoleDashboardShell({
     | "ingesta"
     | "clasificacion"
     | "despacho"
-    | "estudiantes";
+    | "estudiantes"
+    | "cursos";
   pageTitle?: string;
   children?: ReactNode;
 }) {
@@ -164,6 +166,25 @@ export function RoleDashboardShell({
                         }`}
                       />
                       Estudiantes y Padres
+                    </Link>
+                  </li>
+                  <li>
+                    <Link
+                      href="/panel/rector/cursos"
+                      className={`flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold transition ${
+                        activeNav === "cursos"
+                          ? "bg-ue-crimson text-white shadow-sm shadow-ue-crimson/20"
+                          : "text-foreground/75 hover:bg-ue-crimson-soft/70 hover:text-ue-crimson"
+                      }`}
+                    >
+                      <BookOpenCheck
+                        className={`h-4 w-4 ${
+                          activeNav === "cursos"
+                            ? "text-ue-gold"
+                            : "text-ue-crimson/70"
+                        }`}
+                      />
+                      Asignación Docente
                     </Link>
                   </li>
                 </>
@@ -489,6 +510,25 @@ export function RoleDashboardShell({
                         }`}
                       />
                       Estudiantes y Padres
+                    </Link>
+                  </li>
+                  <li>
+                    <Link
+                      href="/panel/secretaria/cursos"
+                      className={`flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold transition ${
+                        activeNav === "cursos"
+                          ? "bg-ue-crimson text-white shadow-sm shadow-ue-crimson/20"
+                          : "text-foreground/75 hover:bg-ue-crimson-soft/70 hover:text-ue-crimson"
+                      }`}
+                    >
+                      <BookOpenCheck
+                        className={`h-4 w-4 ${
+                          activeNav === "cursos"
+                            ? "text-ue-gold"
+                            : "text-ue-crimson/70"
+                        }`}
+                      />
+                      Asignación Docente
                     </Link>
                   </li>
                 </>

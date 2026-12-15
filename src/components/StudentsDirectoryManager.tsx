@@ -7,7 +7,6 @@ import {
   ArrowDownAZ,
   ArrowRight,
   ArrowUpZA,
-  BookOpen,
   CalendarDays,
   CheckCircle2,
   Download,
@@ -19,13 +18,11 @@ import {
   Phone,
   Plus,
   RotateCcw,
-  Save,
   Search,
   Sparkles,
   Star,
   Trash2,
   Upload,
-  UserCheck,
   UserPlus,
   Users,
   X,
@@ -33,7 +30,6 @@ import {
 import type {
   AcademicYearRecord,
   StudentDirectoryRecord,
-  TeacherCourseAssignment,
 } from "@/lib/students-store";
 import type { AssistantPlanResponse } from "@/app/api/directory/students/assistant/route";
 
@@ -83,35 +79,21 @@ interface BulkValidationResponse {
   }>;
 }
 
-export interface RegisteredTeacherOption {
-  id: string;
-  fullName: string;
-  identification: string;
-  email: string;
-}
-
 interface StudentsDirectoryManagerProps {
   initialAcademicYears: AcademicYearRecord[];
   initialStudents: StudentDirectoryRecord[];
-  initialTeacherAssignments?: TeacherCourseAssignment[];
-  registeredTeachers?: RegisteredTeacherOption[];
   aiConfigured: boolean;
 }
 
 export function StudentsDirectoryManager({
   initialAcademicYears,
   initialStudents,
-  initialTeacherAssignments = [],
-  registeredTeachers = [],
   aiConfigured,
 }: StudentsDirectoryManagerProps) {
   const [academicYears, setAcademicYears] =
     useState<AcademicYearRecord[]>(initialAcademicYears);
   const [students, setStudents] =
     useState<StudentDirectoryRecord[]>(initialStudents);
-  const [teacherAssignments, setTeacherAssignments] = useState<
-    TeacherCourseAssignment[]
-  >(initialTeacherAssignments);
 
   const defaultYearId =
     initialAcademicYears.find((y) => y.isActive)?.id ??
@@ -119,26 +101,8 @@ export function StudentsDirectoryManager({
     "";
   const [selectedYearId, setSelectedYearId] = useState<string>(defaultYearId);
 
-  const [activeTab, setActiveTab] = useState<
-    "individual" | "bulk" | "asignacion"
-  >("bulk");
+  const [activeTab, setActiveTab] = useState<"individual" | "bulk">("bulk");
   const [statusView, setStatusView] = useState<"activo" | "retirado">("activo");
-
-  // Estado de asignación de cursos a docentes
-  const [selectedTeacherId, setSelectedTeacherId] = useState<string>(
-    registeredTeachers[0]?.id ?? ""
-  );
-  const [teacherSearch, setTeacherSearch] = useState("");
-  const [draftCourseKeys, setDraftCourseKeys] = useState<Set<string>>(() => {
-    const firstTeacherId = registeredTeachers[0]?.id ?? "";
-    const existing = initialTeacherAssignments.find(
-      (a) =>
-        a.academicYearId === defaultYearId && a.teacherId === firstTeacherId
-    );
-    return new Set(existing?.courseKeys ?? []);
-  });
-  const [editingTeacherModalOpen, setEditingTeacherModalOpen] = useState(false);
-  const [savingAssignment, setSavingAssignment] = useState(false);
 
   // Modal de Año Lectivo (crear, editar o confirmar eliminación)
   const [yearModalMode, setYearModalMode] = useState<"create" | "edit" | null>(
@@ -245,133 +209,6 @@ export function StudentsDirectoryManager({
       .size;
   }, [activeYearStudents]);
 
-  // Cursos/paralelos reales del año lectivo seleccionado con conteo exacto de estudiantes activos
-  const courseCountsInYear = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const s of activeYearStudents) {
-      const key = `${s.grade}|${s.parallel.toUpperCase()}`;
-      map.set(key, (map.get(key) ?? 0) + 1);
-    }
-    return map;
-  }, [activeYearStudents]);
-
-  const coursesGroupedByGrade = useMemo(() => {
-    return GRADE_OPTIONS.map((g) => {
-      const parallels = PARALLEL_OPTIONS.map((p) => {
-        const key = `${g}|${p}`;
-        return {
-          key,
-          grade: g,
-          parallel: p,
-          count: courseCountsInYear.get(key) ?? 0,
-        };
-      }).filter((item) => item.count > 0);
-      return { grade: g, parallels };
-    }).filter((group) => group.parallels.length > 0);
-  }, [courseCountsInYear]);
-
-  const yearTeacherAssignments = useMemo(
-    () =>
-      teacherAssignments.filter((a) => a.academicYearId === selectedYearId),
-    [teacherAssignments, selectedYearId]
-  );
-
-  const filteredTeachersList = useMemo(() => {
-    const q = teacherSearch
-      .trim()
-      .toLowerCase()
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "");
-    if (!q) return registeredTeachers;
-    return registeredTeachers.filter((t) =>
-      `${t.fullName} ${t.identification} ${t.email}`
-        .toLowerCase()
-        .normalize("NFD")
-        .replace(/[\u0300-\u036f]/g, "")
-        .includes(q)
-    );
-  }, [registeredTeachers, teacherSearch]);
-
-  const selectedTeacher = useMemo(
-    () => registeredTeachers.find((t) => t.id === selectedTeacherId) ?? null,
-    [registeredTeachers, selectedTeacherId]
-  );
-
-  const draftStudentsTotal = useMemo(() => {
-    let total = 0;
-    for (const k of draftCourseKeys) {
-      total += courseCountsInYear.get(k) ?? 0;
-    }
-    return total;
-  }, [draftCourseKeys, courseCountsInYear]);
-
-  const loadTeacherDraft = (teacherId: string, yearId: string) => {
-    const found = teacherAssignments.find(
-      (a) => a.academicYearId === yearId && a.teacherId === teacherId
-    );
-    setDraftCourseKeys(new Set(found?.courseKeys ?? []));
-  };
-
-  const handleOpenEditTeacherCourses = (teacherId: string) => {
-    setSelectedTeacherId(teacherId);
-    loadTeacherDraft(teacherId, selectedYearId);
-    setEditingTeacherModalOpen(true);
-  };
-
-  const toggleDraftCourse = (courseKey: string) => {
-    setDraftCourseKeys((prev) => {
-      const next = new Set(prev);
-      if (next.has(courseKey)) next.delete(courseKey);
-      else next.add(courseKey);
-      return next;
-    });
-  };
-
-  const handleSaveTeacherAssignment = async () => {
-    if (!selectedTeacherId || !selectedYearId) return;
-    setSavingAssignment(true);
-    setFeedback(null);
-    try {
-      const res = await fetch("/api/directory/teacher-assignments", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          academicYearId: selectedYearId,
-          teacherId: selectedTeacherId,
-          courseKeys: Array.from(draftCourseKeys),
-        }),
-      });
-      const data = (await res.json()) as {
-        ok?: boolean;
-        error?: string;
-        assignments?: TeacherCourseAssignment[];
-      };
-      if (!res.ok) {
-        throw new Error(
-          data.error || "No se pudo guardar la asignación de cursos."
-        );
-      }
-      if (data.assignments) {
-        setTeacherAssignments(data.assignments);
-      }
-      setEditingTeacherModalOpen(false);
-      setFeedback({
-        type: "success",
-        text: `Asignación guardada para ${selectedTeacher?.fullName ?? "el docente"} en Año Lectivo ${selectedYear?.label ?? ""}: ${draftCourseKeys.size} curso(s) (${draftStudentsTotal} estudiantes autorizados bajo LOPDP).`,
-      });
-    } catch (err) {
-      setFeedback({
-        type: "error",
-        text:
-          err instanceof Error
-            ? err.message
-            : "Error guardando asignación docente.",
-      });
-    } finally {
-      setSavingAssignment(false);
-    }
-  };
-
   const currentTabStudents =
     statusView === "activo" ? activeYearStudents : retiredYearStudents;
 
@@ -411,9 +248,6 @@ export function StudentsDirectoryManager({
     setValidation(null);
     setAiPlan(null);
     setAiError(null);
-    if (selectedTeacherId) {
-      loadTeacherDraft(selectedTeacherId, nextYearId);
-    }
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
@@ -1599,23 +1433,6 @@ export function StudentsDirectoryManager({
               <FileSpreadsheet className="h-3.5 w-3.5" />
               Carga Masiva (Excel)
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab("asignacion");
-                if (selectedTeacherId) {
-                  loadTeacherDraft(selectedTeacherId, selectedYearId);
-                }
-              }}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
-                activeTab === "asignacion"
-                  ? "bg-[#981018] text-white shadow-xs"
-                  : "text-[#5E4A4E] hover:text-[#981018]"
-              }`}
-            >
-              <BookOpen className="h-3.5 w-3.5" />
-              Asignar Cursos a Docentes
-            </button>
           </div>
         </div>
 
@@ -2003,157 +1820,6 @@ export function StudentsDirectoryManager({
                 </button>
               </div>
             </div>
-          </div>
-        )}
-
-        {activeTab === "asignacion" && (
-          <div className="mt-5 space-y-5">
-            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/75 p-4 text-xs text-emerald-950">
-              <p className="font-bold">
-                Control de Mínimo Privilegio (LOPDP) — Año Lectivo{" "}
-                {selectedYear?.label}
-              </p>
-              <p className="mt-0.5 text-emerald-900">
-                Asigna a cada docente únicamente los cursos y paralelos donde
-                dicta clases. En <strong>Seguimiento Estudiantil (DECE)</strong>
-                , cada docente podrá buscar y ver únicamente a los estudiantes
-                de sus cursos asignados (nunca a los {activeYearStudents.length}{" "}
-                del plantel).
-              </p>
-            </div>
-
-            {registeredTeachers.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-[#DFC7CC] bg-[#FDFBFA] p-6 text-center text-xs text-[#6F5D60]">
-                Aún no hay usuarios con rol <strong>Docente</strong> registrados
-                en el sistema. Crea primero los docentes desde{" "}
-                <strong>Registro de Usuarios</strong>.
-              </div>
-            ) : coursesGroupedByGrade.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-[#DFC7CC] bg-[#FDFBFA] p-6 text-center text-xs text-[#6F5D60]">
-                El Año Lectivo <strong>{selectedYear?.label}</strong> aún no
-                tiene estudiantes cargados. Sube primero el Excel o registra
-                estudiantes para ver los cursos y paralelos disponibles.
-              </div>
-            ) : (
-              <div className="rounded-2xl border border-[#F0E2E5] bg-[#FDFBFA] p-4">
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                  <div>
-                    <p className="text-xs font-bold uppercase tracking-wider text-[#981018]">
-                      Docentes y Carga Asignada — {selectedYear?.label} (
-                      {registeredTeachers.length})
-                    </p>
-                    <p className="mt-0.5 text-xs text-[#6F5D60]">
-                      Haz clic en <strong>Modificar</strong> en cualquier
-                      docente para asignar o cambiar sus cursos y paralelos en
-                      un emergente.
-                    </p>
-                  </div>
-                  <div className="relative w-full sm:w-72">
-                    <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#981018]/70" />
-                    <input
-                      type="text"
-                      value={teacherSearch}
-                      onChange={(e) => setTeacherSearch(e.target.value)}
-                      placeholder="Buscar docente por nombre o cédula..."
-                      className="w-full rounded-xl border border-[#E2CFD3] bg-white py-2 pl-8 pr-3 text-xs focus:border-[#981018] focus:outline-none"
-                    />
-                  </div>
-                </div>
-
-                <div className="mt-4 max-h-[380px] space-y-2.5 overflow-y-auto pr-1">
-                  {filteredTeachersList.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-[#DFC7CC] bg-white p-5 text-center text-xs text-[#6F5D60]">
-                      No se encontraron docentes que coincidan con &quot;
-                      {teacherSearch}&quot;.
-                    </div>
-                  ) : (
-                    filteredTeachersList.map((teacher) => {
-                      const assigned = yearTeacherAssignments.find(
-                        (a) => a.teacherId === teacher.id
-                      );
-                      const courseKeys = assigned?.courseKeys ?? [];
-                      const assignedStudentsCount = courseKeys.reduce(
-                        (acc, k) => acc + (courseCountsInYear.get(k) ?? 0),
-                        0
-                      );
-
-                      return (
-                        <div
-                          key={teacher.id}
-                          className="flex flex-col justify-between gap-3 rounded-2xl border border-[#EADCDF] bg-white p-4 shadow-2xs transition hover:border-[#981018]/40 sm:flex-row sm:items-center"
-                        >
-                          <div className="flex min-w-0 flex-1 items-start gap-3">
-                            <span
-                              className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
-                                courseKeys.length > 0
-                                  ? "bg-[#981018] text-[#F8D000]"
-                                  : "bg-[#FAF6F7] text-[#981018]"
-                              }`}
-                            >
-                              <UserCheck className="h-4 w-4" />
-                            </span>
-                            <div className="min-w-0 flex-1">
-                              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                                <p className="text-sm font-bold text-[#1F1718]">
-                                  {teacher.fullName}
-                                </p>
-                                <span className="font-mono text-[11px] text-[#6F5D60]">
-                                  (CI: {teacher.identification || "—"})
-                                </span>
-                              </div>
-
-                              {courseKeys.length > 0 ? (
-                                <div className="mt-2 flex flex-wrap gap-1.5">
-                                  {courseKeys.map((k) => {
-                                    const [g, p] = k.split("|");
-                                    return (
-                                      <span
-                                        key={k}
-                                        className="rounded-full bg-[#FFF3F4] px-2.5 py-0.5 text-[11px] font-bold text-[#981018]"
-                                      >
-                                        {g} &quot;{p}&quot; (
-                                        {courseCountsInYear.get(k) ?? 0} est.)
-                                      </span>
-                                    );
-                                  })}
-                                </div>
-                              ) : (
-                                <p className="mt-1.5 text-xs italic text-[#8A767A]">
-                                  Sin cursos asignados en este año lectivo.
-                                </p>
-                              )}
-                            </div>
-                          </div>
-
-                          <div className="flex shrink-0 flex-wrap items-center gap-2 sm:justify-end">
-                            <span
-                              className={`rounded-full px-3 py-1 text-xs font-bold ${
-                                courseKeys.length > 0
-                                  ? "bg-emerald-50 text-emerald-800"
-                                  : "bg-amber-50 text-amber-800"
-                              }`}
-                            >
-                              {courseKeys.length} curso(s) •{" "}
-                              {assignedStudentsCount} estudiantes
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleOpenEditTeacherCourses(teacher.id)
-                              }
-                              className="inline-flex items-center gap-1.5 rounded-xl border border-[#981018]/30 bg-[#FFF3F4] px-3.5 py-1.5 text-xs font-bold text-[#981018] transition hover:bg-[#981018] hover:text-white"
-                            >
-                              <Pencil className="h-3.5 w-3.5" />
-                              Modificar
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-              </div>
-            )}
           </div>
         )}
       </section>
@@ -2839,164 +2505,6 @@ export function StudentsDirectoryManager({
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
-
-      {/* Modal Emergente: Modificar Cursos Asignados a un Docente */}
-      {editingTeacherModalOpen && selectedTeacher && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
-          onClick={() => {
-            if (!savingAssignment) setEditingTeacherModalOpen(false);
-          }}
-        >
-          <div
-            className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-[#EADCDF] bg-white shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Encabezado */}
-            <div className="flex items-start justify-between gap-3 border-b border-[#F2E6E8] bg-gradient-to-r from-[#981018] to-[#7A0C13] px-6 py-4 text-white">
-              <div className="flex items-center gap-3">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#F8D000] text-[#4A3600]">
-                  <UserCheck className="h-5 w-5" />
-                </span>
-                <div>
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#F8D000]">
-                    Asignación de Cursos • Año Lectivo {selectedYear?.label}
-                  </p>
-                  <h3 className="text-base font-bold">
-                    {selectedTeacher.fullName}
-                  </h3>
-                  <p className="font-mono text-[11px] text-white/80">
-                    CI: {selectedTeacher.identification || "—"}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                disabled={savingAssignment}
-                onClick={() => setEditingTeacherModalOpen(false)}
-                className="rounded-xl p-1.5 text-white/80 transition hover:bg-white/15 hover:text-white"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            {/* Resumen de cursos marcados */}
-            <div className="border-b border-[#F2E6E8] bg-[#FDFBFA] px-6 py-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs text-[#5E4A4E]">
-                  Cursos seleccionados:{" "}
-                  <strong className="text-[#981018]">
-                    {draftCourseKeys.size} curso(s)
-                  </strong>{" "}
-                  •{" "}
-                  <strong className="text-emerald-700">
-                    {draftStudentsTotal} estudiante(s) autorizados
-                  </strong>
-                </p>
-                {draftCourseKeys.size > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setDraftCourseKeys(new Set())}
-                    className="text-xs font-semibold text-[#981018] hover:underline"
-                  >
-                    Limpiar selección
-                  </button>
-                )}
-              </div>
-
-              {draftCourseKeys.size > 0 && (
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {Array.from(draftCourseKeys).map((k) => {
-                    const [g, p] = k.split("|");
-                    return (
-                      <button
-                        key={k}
-                        type="button"
-                        onClick={() => toggleDraftCourse(k)}
-                        title="Quitar curso"
-                        className="inline-flex items-center gap-1 rounded-full bg-[#FFF3F4] px-2.5 py-0.5 text-[11px] font-bold text-[#981018] transition hover:bg-[#981018] hover:text-white"
-                      >
-                        <span>
-                          {g} &quot;{p}&quot; ({courseCountsInYear.get(k) ?? 0}{" "}
-                          est.)
-                        </span>
-                        <X className="h-3 w-3" />
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            {/* Matriz desplazable de cursos y paralelos */}
-            <div className="flex-1 space-y-2.5 overflow-y-auto px-6 py-4">
-              {coursesGroupedByGrade.map((group) => (
-                <div
-                  key={group.grade}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#EADCDF] bg-[#FDFBFA] px-3.5 py-2.5"
-                >
-                  <span className="w-24 text-xs font-bold text-[#1F1718]">
-                    {group.grade}
-                  </span>
-                  <div className="flex flex-1 flex-wrap gap-2">
-                    {group.parallels.map((p) => {
-                      const checked = draftCourseKeys.has(p.key);
-                      return (
-                        <button
-                          key={p.key}
-                          type="button"
-                          onClick={() => toggleDraftCourse(p.key)}
-                          className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
-                            checked
-                              ? "border-[#981018] bg-[#981018] text-white shadow-xs"
-                              : "border-[#E2CFD3] bg-white text-[#1F1718] hover:border-[#981018]/50"
-                          }`}
-                        >
-                          <span>Paralelo &quot;{p.parallel}&quot;</span>
-                          <span
-                            className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
-                              checked
-                                ? "bg-[#F8D000] text-[#4A3600]"
-                                : "bg-[#FAF6F7] text-[#6F5D60]"
-                            }`}
-                          >
-                            {p.count} est.
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {/* Pie del emergente */}
-            <div className="flex items-center justify-end gap-2 border-t border-[#F2E6E8] bg-white px-6 py-4">
-              <button
-                type="button"
-                disabled={savingAssignment}
-                onClick={() => setEditingTeacherModalOpen(false)}
-                className="rounded-xl border border-[#E2CFD3] px-4 py-2 text-xs font-semibold text-[#5E4A4E] hover:bg-[#FAF6F7]"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                disabled={savingAssignment}
-                onClick={() => void handleSaveTeacherAssignment()}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#981018] px-5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#7A0C13] disabled:opacity-60"
-              >
-                {savingAssignment ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[#F8D000]" />
-                ) : (
-                  <Save className="h-3.5 w-3.5 text-[#F8D000]" />
-                )}
-                Guardar asignación
-              </button>
-            </div>
           </div>
         </div>
       )}
