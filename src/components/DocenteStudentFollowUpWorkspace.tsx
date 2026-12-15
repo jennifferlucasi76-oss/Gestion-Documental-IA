@@ -1,17 +1,20 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
   Clock,
   Download,
   FileText,
+  GraduationCap,
   HeartHandshake,
   Loader2,
   Lock,
   PlusCircle,
+  Search,
   ShieldCheck,
+  X,
 } from "lucide-react";
 import type {
   DeceCaseStatus,
@@ -73,6 +76,15 @@ const STATUS_STYLE: Record<DeceCaseStatus, { label: string; className: string }>
   },
 };
 
+function normalizeText(raw: string): string {
+  return raw
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function formatDate(iso: string): string {
   try {
     return new Intl.DateTimeFormat("es-EC", {
@@ -106,6 +118,27 @@ export function DocenteStudentFollowUpWorkspace({
   const [studentName, setStudentName] = useState("");
   const [studentCode, setStudentCode] = useState("");
   const [gradeCourse, setGradeCourse] = useState("");
+  const [showStudentSuggestions, setShowStudentSuggestions] = useState(false);
+
+  const indexedStudents = useMemo(
+    () =>
+      directoryStudents.map((st) => ({
+        ...st,
+        searchBlob: normalizeText(
+          `${st.studentName} ${st.studentIdNumber} ${st.gradeCourse}`
+        ),
+      })),
+    [directoryStudents]
+  );
+
+  const liveStudentSuggestions = useMemo(() => {
+    const q = normalizeText(studentName);
+    if (!q) return indexedStudents.slice(0, 8);
+    const tokens = q.split(" ").filter(Boolean);
+    return indexedStudents
+      .filter((st) => tokens.every((t) => st.searchBlob.includes(t)))
+      .slice(0, 10);
+  }, [studentName, indexedStudents]);
   const [category, setCategory] = useState<DeceCategory>("rendimiento");
   const [priority, setPriority] = useState<DecePriority>("media");
   const [summary, setSummary] = useState("");
@@ -304,52 +337,85 @@ export function DocenteStudentFollowUpWorkspace({
           </p>
 
           <form onSubmit={handleCreateCase} className="mt-4 space-y-4">
-            {directoryStudents.length > 0 && (
-              <div>
-                <label className="block text-xs font-semibold text-ue-crimson">
-                  Seleccionar estudiante registrado (autocompletar)
-                </label>
-                <select
-                  defaultValue=""
-                  onChange={(e) => {
-                    const found = directoryStudents.find(
-                      (s) => s.id === e.target.value
-                    );
-                    if (found) {
-                      setStudentName(found.studentName);
-                      setStudentCode(`EST-${found.studentIdNumber.slice(-4)}`);
-                      setGradeCourse(found.gradeCourse);
-                    }
-                  }}
-                  className="mt-1 w-full rounded-xl border border-ue-crimson/30 bg-ue-crimson-soft/25 px-3 py-2 text-xs font-medium text-foreground outline-none focus:border-ue-crimson"
-                >
-                  <option value="">
-                    — Elegir estudiante del directorio institucional (o llenar manualmente) —
-                  </option>
-                  {directoryStudents.map((st) => (
-                    <option key={st.id} value={st.id}>
-                      {st.studentName} • {st.gradeCourse} (C.I.{" "}
-                      {st.studentIdNumber})
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
             <div className="grid gap-3 sm:grid-cols-3">
-              <div>
+              <div className="relative">
                 <label className="block text-xs font-semibold text-foreground/75">
-                  Estudiante (Nombre o Iniciales) *
+                  Estudiante (Escribe nombre, apellido o cédula) *
                 </label>
-                <input
-                  type="text"
-                  required
-                  minLength={3}
-                  value={studentName}
-                  onChange={(e) => setStudentName(e.target.value)}
-                  placeholder="Ej.: J. M. Paredes (o iniciales)"
-                  className="mt-1 w-full rounded-xl border border-ue-border bg-background px-3 py-2 text-xs text-foreground outline-none focus:border-ue-crimson"
-                />
+                <div className="relative mt-1">
+                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ue-crimson/70" />
+                  <input
+                    type="text"
+                    required
+                    minLength={3}
+                    autoComplete="off"
+                    value={studentName}
+                    onFocus={() => setShowStudentSuggestions(true)}
+                    onBlur={() => {
+                      window.setTimeout(
+                        () => setShowStudentSuggestions(false),
+                        180
+                      );
+                    }}
+                    onChange={(e) => {
+                      setStudentName(e.target.value);
+                      setShowStudentSuggestions(true);
+                    }}
+                    placeholder="Ej.: Bernal, Andrade, 0955..."
+                    className="w-full rounded-xl border border-ue-border bg-background py-2 pl-8 pr-7 text-xs text-foreground outline-none focus:border-ue-crimson"
+                  />
+                  {studentName && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStudentName("");
+                        setStudentCode("");
+                        setGradeCourse("");
+                      }}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-ue-gray hover:text-ue-crimson"
+                      aria-label="Limpiar estudiante"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                {showStudentSuggestions &&
+                  liveStudentSuggestions.length > 0 && (
+                    <div className="absolute left-0 right-0 z-30 mt-1 max-h-60 overflow-y-auto rounded-2xl border border-ue-crimson/25 bg-white p-1.5 shadow-xl">
+                      <p className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-ue-gray">
+                        Estudiantes en el padrón (clic para autocompletar)
+                      </p>
+                      {liveStudentSuggestions.map((st) => (
+                        <button
+                          key={st.id}
+                          type="button"
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            setStudentName(st.studentName);
+                            setStudentCode(
+                              `EST-${st.studentIdNumber.slice(-4)}`
+                            );
+                            setGradeCourse(st.gradeCourse);
+                            setShowStudentSuggestions(false);
+                          }}
+                          className="flex w-full items-start gap-2 rounded-xl px-2.5 py-2 text-left transition hover:bg-ue-crimson-soft/45"
+                        >
+                          <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-ue-crimson-soft text-ue-crimson">
+                            <GraduationCap className="h-3.5 w-3.5" />
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-xs font-bold text-foreground">
+                              {st.studentName}
+                            </p>
+                            <p className="truncate text-[10px] text-ue-gray">
+                              {st.gradeCourse} • C.I. {st.studentIdNumber}
+                            </p>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
               </div>
 
               <div>
