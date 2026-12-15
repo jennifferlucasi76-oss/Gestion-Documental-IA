@@ -5,6 +5,7 @@ import {
   AlertCircle,
   CheckCircle2,
   Download,
+  Eye,
   GraduationCap,
   Link2,
   Loader2,
@@ -16,6 +17,11 @@ import {
   UserCheck,
   X,
 } from "lucide-react";
+import { DocumentPreviewModal } from "@/components/DocumentPreviewModal";
+import {
+  extractBestExcerpt,
+  splitTextWithHighlights,
+} from "@/lib/search-highlight";
 import type {
   DispatchDeliveryChannel,
   DispatchRecord,
@@ -125,9 +131,11 @@ export function SecretariaDispatchWorkspace({
 
   // Buscador semántico + exacto (nombre / cédula)
   const [searchQuery, setSearchQuery] = useState("");
+  const [submittedQuery, setSubmittedQuery] = useState("");
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [matches, setMatches] = useState<SemanticMatch[] | null>(null);
+  const [previewDocId, setPreviewDocId] = useState<string | null>(null);
 
   // Formulario de despacho
   const [selectedDocId, setSelectedDocId] = useState<string>(
@@ -323,6 +331,7 @@ export function SecretariaDispatchWorkspace({
 
     setSearching(true);
     setSearchError(null);
+    setSubmittedQuery(q);
     try {
       const res = await fetch("/api/documents/search", {
         method: "POST",
@@ -510,6 +519,21 @@ export function SecretariaDispatchWorkspace({
             ) : (
               matches.map((m) => {
                 const isSelected = selectedDocId === m.document_id;
+                const activeHighlightQuery = submittedQuery || searchQuery;
+                const excerptInfo = extractBestExcerpt(
+                  m.chunk_text || m.summary || m.title,
+                  activeHighlightQuery,
+                  260
+                );
+                const titleSegments = splitTextWithHighlights(
+                  m.title,
+                  activeHighlightQuery
+                );
+                const excerptSegments = splitTextWithHighlights(
+                  excerptInfo.excerpt,
+                  activeHighlightQuery
+                );
+
                 return (
                   <div
                     key={m.document_id}
@@ -527,20 +551,65 @@ export function SecretariaDispatchWorkspace({
                         {m.document_type_name ?? "Documento"}
                       </span>
                     </div>
-                    <p className="mt-1.5 font-bold text-foreground">{m.title}</p>
-                    <p className="mt-1 line-clamp-2 text-[11px] text-foreground/70">
-                      &ldquo;{m.chunk_text.slice(0, 170)}...&rdquo;
-                    </p>
-                    <div className="mt-2.5 flex items-center justify-between gap-2">
-                      <a
-                        href={`/api/documents/${m.document_id}/download`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-[11px] font-bold text-ue-crimson hover:underline"
-                      >
-                        <Download className="h-3 w-3" />
-                        Descargar
-                      </a>
+
+                    <button
+                      type="button"
+                      onClick={() => setPreviewDocId(m.document_id)}
+                      className="mt-1.5 block text-left font-bold text-foreground transition hover:text-ue-crimson"
+                    >
+                      {titleSegments.map((seg, idx) =>
+                        seg.highlight ? (
+                          <mark
+                            key={idx}
+                            className="rounded bg-ue-gold/55 px-0.5 text-foreground"
+                          >
+                            {seg.text}
+                          </mark>
+                        ) : (
+                          <span key={idx}>{seg.text}</span>
+                        )
+                      )}
+                    </button>
+
+                    <div className="mt-2 rounded-xl border-l-3 border-ue-gold bg-white/90 px-3 py-2 text-[11px] leading-relaxed text-foreground/80">
+                      &ldquo;
+                      {excerptInfo.hasLeadingEllipsis ? "..." : ""}
+                      {excerptSegments.map((seg, idx) =>
+                        seg.highlight ? (
+                          <mark
+                            key={idx}
+                            className="rounded bg-ue-gold/55 px-0.5 font-semibold text-foreground"
+                          >
+                            {seg.text}
+                          </mark>
+                        ) : (
+                          <span key={idx}>{seg.text}</span>
+                        )
+                      )}
+                      {excerptInfo.hasTrailingEllipsis ? "..." : ""}
+                      &rdquo;
+                    </div>
+
+                    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => setPreviewDocId(m.document_id)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-ue-crimson/30 bg-white px-2.5 py-1 text-[11px] font-bold text-ue-crimson transition hover:bg-ue-crimson-soft/40"
+                        >
+                          <Eye className="h-3 w-3" />
+                          Vista previa
+                        </button>
+                        <a
+                          href={`/api/documents/${m.document_id}/download`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-[11px] font-bold text-ue-crimson hover:underline"
+                        >
+                          <Download className="h-3 w-3" />
+                          Descargar
+                        </a>
+                      </div>
                       <button
                         type="button"
                         onClick={() => handleSelectDocumentForDispatch(m)}
@@ -978,6 +1047,14 @@ export function SecretariaDispatchWorkspace({
           </table>
         </div>
       </section>
+
+      {/* Modal de Vista Previa Total del Documento */}
+      <DocumentPreviewModal
+        key={previewDocId ?? "closed"}
+        documentId={previewDocId}
+        highlightQuery={submittedQuery || searchQuery}
+        onClose={() => setPreviewDocId(null)}
+      />
     </div>
   );
 }
