@@ -10,7 +10,7 @@ import {
   type RectorDashboardData,
   type RoleDistributionItem,
 } from "@/components/RectorExecutiveDashboard";
-import type { UserRole } from "@/lib/roles";
+import { SHOW_COORDINADOR_ROLE, type UserRole } from "@/lib/roles";
 
 function formatBytes(bytes: number): string {
   if (bytes <= 0) return "0 MB";
@@ -108,7 +108,10 @@ async function RectorContent() {
       .limit(25),
   ]);
 
-  const profiles = profilesRes.data ?? [];
+  const allProfiles = profilesRes.data ?? [];
+  const profiles = SHOW_COORDINADOR_ROLE
+    ? allProfiles
+    : allProfiles.filter((p) => p.role !== "coordinador");
   const docTypes = typesRes.data ?? [];
   const documents = docsRes.data ?? [];
   const auditLogs = auditRes.data ?? [];
@@ -132,12 +135,15 @@ async function RectorContent() {
     { full_name: string; identification: string }
   >();
 
-  for (const p of profiles) {
+  for (const p of allProfiles) {
     profileById.set(p.id, {
       full_name: p.full_name || "Usuario",
       identification: p.identification || "—",
     });
-    if (p.role in roleCounts) {
+    if (
+      (SHOW_COORDINADOR_ROLE || p.role !== "coordinador") &&
+      p.role in roleCounts
+    ) {
       roleCounts[p.role as UserRole] += 1;
     }
   }
@@ -157,13 +163,17 @@ async function RectorContent() {
       barClass: "bg-ue-gold-dark",
       dotClass: "bg-ue-gold",
     },
-    {
-      role: "coordinador",
-      label: "Coordinador de Área",
-      count: roleCounts.coordinador,
-      barClass: "bg-ue-crimson-deep",
-      dotClass: "bg-ue-crimson-deep",
-    },
+    ...(SHOW_COORDINADOR_ROLE
+      ? [
+          {
+            role: "coordinador" as UserRole,
+            label: "Coordinador de Área",
+            count: roleCounts.coordinador,
+            barClass: "bg-ue-crimson-deep",
+            dotClass: "bg-ue-crimson-deep",
+          },
+        ]
+      : []),
     {
       role: "docente",
       label: "Docente",

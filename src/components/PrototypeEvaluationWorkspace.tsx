@@ -22,7 +22,11 @@ import type {
   SatisfactionSurveyRecord,
   TechnicalBenchmarkRecord,
 } from "@/lib/evaluation-store";
-import { EXCEL_ROLE_LABELS, type UserRole } from "@/lib/roles";
+import {
+  EXCEL_ROLE_LABELS,
+  SHOW_COORDINADOR_ROLE,
+  type UserRole,
+} from "@/lib/roles";
 
 const LIKERT_CRITERIA: Array<{
   key: "usability" | "searchSpeed" | "aiAccuracy" | "metadataQuality" | "securityTrust";
@@ -854,7 +858,9 @@ export function PrototypeEvaluationWorkspace({
                     >
                       <option value="docente">Docente</option>
                       <option value="secretaria">Personal Administrativo</option>
-                      <option value="coordinador">Coordinador de Área</option>
+                      {SHOW_COORDINADOR_ROLE && (
+                        <option value="coordinador">Coordinador de Área</option>
+                      )}
                       <option value="rector">Rector / Equipo Directivo</option>
                     </select>
                   </div>

@@ -15,6 +15,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { SHOW_COORDINADOR_ROLE } from "@/lib/roles";
 
 export type AccessLevel = "publico" | "interno" | "confidencial";
 
@@ -63,15 +64,19 @@ const ROLE_PERMISSIONS_MATRIX = [
     managePolicies: false,
     auditAll: false,
   },
-  {
-    role: "Coordinador de Área",
-    access: "Público • Interno",
-    ingest: true,
-    search: true,
-    deleteDocs: false,
-    managePolicies: false,
-    auditAll: false,
-  },
+  ...(SHOW_COORDINADOR_ROLE
+    ? [
+        {
+          role: "Coordinador de Área",
+          access: "Público • Interno",
+          ingest: false,
+          search: true,
+          deleteDocs: false,
+          managePolicies: false,
+          auditAll: false,
+        },
+      ]
+    : []),
   {
     role: "Docente",
     access: "Público • Interno",

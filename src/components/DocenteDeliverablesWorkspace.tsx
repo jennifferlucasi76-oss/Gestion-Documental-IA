@@ -18,6 +18,7 @@ import type {
   DeliverableType,
   ReviewStatus,
 } from "@/lib/academic-store";
+import { SHOW_COORDINADOR_ROLE } from "@/lib/roles";
 
 const DELIVERABLE_OPTIONS: Array<{
   value: DeliverableType;
@@ -215,7 +216,7 @@ export function DocenteDeliverablesWorkspace({
             Unidad Educativa San José, complétalas y súbelas directamente: el
             sistema <strong>convierte automáticamente tu Word a PDF institucional
             sellado con SHA-256</strong>, lo clasifica con IA y lo envía a revisión
-            del Coordinador de Área.
+            {SHOW_COORDINADOR_ROLE ? " del Coordinador de Área." : " de Rectorado."}
           </p>
 
           <div className="mt-4 grid gap-3 sm:grid-cols-3">

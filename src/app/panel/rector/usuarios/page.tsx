@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { requireRoleAccess } from "@/lib/auth";
+import { SHOW_COORDINADOR_ROLE } from "@/lib/roles";
 import { createClient } from "@/lib/supabase/server";
 import { RoleDashboardShell } from "@/components/RoleDashboardShell";
 import { DashboardSkeleton } from "@/components/DashboardSkeleton";
@@ -19,7 +20,9 @@ async function UsuariosContent() {
     )
     .order("created_at", { ascending: false });
 
-  const initialUsers = (data ?? []) as DirectoryUser[];
+  const initialUsers = ((data ?? []) as DirectoryUser[]).filter(
+    (u) => SHOW_COORDINADOR_ROLE || u.role !== "coordinador"
+  );
 
   return (
     <RoleDashboardShell

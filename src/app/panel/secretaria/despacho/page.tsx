@@ -5,7 +5,11 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { readSecretariaStore } from "@/lib/secretaria-store";
 import { readStudentsStore } from "@/lib/students-store";
 import { isAiConfigured } from "@/lib/ai";
-import { EXCEL_ROLE_LABELS, type UserRole } from "@/lib/roles";
+import {
+  EXCEL_ROLE_LABELS,
+  SHOW_COORDINADOR_ROLE,
+  type UserRole,
+} from "@/lib/roles";
 import { RoleDashboardShell } from "@/components/RoleDashboardShell";
 import { DashboardSkeleton } from "@/components/DashboardSkeleton";
 import {
@@ -47,14 +51,16 @@ async function DespachoContent() {
     };
   });
 
-  const internalStaff: InternalStaffOption[] = (staffRes.data ?? []).map((p) => ({
-    id: p.id,
-    fullName: p.full_name || "Funcionario",
-    identification: p.identification || "",
-    role: p.role || "docente",
-    roleLabel: EXCEL_ROLE_LABELS[p.role as UserRole] ?? p.role,
-    email: p.institutional_email || "",
-  }));
+  const internalStaff: InternalStaffOption[] = (staffRes.data ?? [])
+    .filter((p) => SHOW_COORDINADOR_ROLE || p.role !== "coordinador")
+    .map((p) => ({
+      id: p.id,
+      fullName: p.full_name || "Funcionario",
+      identification: p.identification || "",
+      role: p.role || "docente",
+      roleLabel: EXCEL_ROLE_LABELS[p.role as UserRole] ?? p.role,
+      email: p.institutional_email || "",
+    }));
 
   const yearLabelById = new Map(
     studentsStore.academicYears.map((y) => [y.id, y.label])

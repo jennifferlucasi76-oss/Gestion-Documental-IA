@@ -25,6 +25,7 @@ import {
 import {
   ASSIGNABLE_USER_ROLES,
   EXCEL_ROLE_LABELS,
+  SHOW_COORDINADOR_ROLE,
   type UserRole,
 } from "@/lib/roles";
 import { evaluateAdminEditPassword } from "@/lib/password-policy";
@@ -921,8 +922,11 @@ export function UserRegistrationManager({
                     <strong>
                       Nombres Completos, Cédula, Correo Institucional y Rol
                     </strong>{" "}
-                    (combobox desplegable con Personal Administrativo, Docente y
-                    Coordinador de Área).
+                    (combobox desplegable con{" "}
+                    {SHOW_COORDINADOR_ROLE
+                      ? "Personal Administrativo, Docente y Coordinador de Área"
+                      : "Personal Administrativo y Docente"}
+                    ).
                   </p>
 
                   <div className="mt-4 rounded-xl border border-ue-border bg-white p-3.5">
@@ -1180,7 +1184,9 @@ export function UserRegistrationManager({
               <option value="rector">Rector / Directivo</option>
               <option value="secretaria">Personal Administrativo</option>
               <option value="docente">Docente</option>
-              <option value="coordinador">Coordinador de Área</option>
+              {SHOW_COORDINADOR_ROLE && (
+                <option value="coordinador">Coordinador de Área</option>
+              )}
             </select>
           </div>
         </div>

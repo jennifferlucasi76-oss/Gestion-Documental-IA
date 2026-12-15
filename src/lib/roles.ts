@@ -86,11 +86,16 @@ export const EXCEL_ROLE_LABELS: Record<UserRole, string> = {
   rector: "Rector / Equipo Directivo",
 };
 
-export const ASSIGNABLE_USER_ROLES: Exclude<UserRole, "rector">[] = [
-  "secretaria",
-  "docente",
-  "coordinador",
-];
+/**
+ * Bandera reversible para mostrar u ocultar el rol Coordinador de Área en la UI.
+ * Poner en `true` en el futuro para reactivarlo sin haber borrado ningún módulo ni dato.
+ */
+export const SHOW_COORDINADOR_ROLE = false;
+
+export const ASSIGNABLE_USER_ROLES: Exclude<UserRole, "rector">[] =
+  SHOW_COORDINADOR_ROLE
+    ? ["secretaria", "docente", "coordinador"]
+    : ["secretaria", "docente"];
 
 /**
  * Normaliza texto de rol proveniente de Excel o formularios al valor interno de BD.

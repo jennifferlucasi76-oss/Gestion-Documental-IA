@@ -193,6 +193,25 @@ export function RoleDashboardShell({
                 <>
                   <li>
                     <Link
+                      href="/panel/rector/revision"
+                      className={`flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold transition ${
+                        activeNav === "revision"
+                          ? "bg-ue-crimson text-white shadow-sm shadow-ue-crimson/20"
+                          : "text-foreground/75 hover:bg-ue-crimson-soft/70 hover:text-ue-crimson"
+                      }`}
+                    >
+                      <FileCheck2
+                        className={`h-4 w-4 ${
+                          activeNav === "revision"
+                            ? "text-ue-gold"
+                            : "text-ue-crimson/70"
+                        }`}
+                      />
+                      Revisión Docente
+                    </Link>
+                  </li>
+                  <li>
+                    <Link
                       href="/panel/rector/politicas"
                       className={`flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold transition ${
                         activeNav === "politicas"
