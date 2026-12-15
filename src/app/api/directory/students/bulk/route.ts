@@ -100,13 +100,27 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  // Detectar fila de encabezados (fila 6 en la plantilla oficial)
+  // Detectar fila exacta de encabezados de columnas (fila 6 en la plantilla oficial)
+  // Verificamos celdas individuales para no confundir con la fila 1 del título combinado
+  const norm = (s: string) =>
+    s
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "");
+
   let headerRowIdx = 6;
   for (let r = 1; r <= Math.min(12, sheet.rowCount); r++) {
-    const joined = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
-      .map((c) => cellToString(sheet.getRow(r).getCell(c).value).toLowerCase())
-      .join(" ");
-    if (joined.includes("estudiante") && joined.includes("representante")) {
+    const row = sheet.getRow(r);
+    const col2 = norm(cellToString(row.getCell(2).value));
+    const col4 = norm(cellToString(row.getCell(4).value));
+    const col9 = norm(cellToString(row.getCell(9).value));
+    const isMergedBanner = col2 === col4 && col4 === col9;
+    if (
+      !isMergedBanner &&
+      col2.includes("cedula") &&
+      (col4.includes("curso") || col4.includes("grado")) &&
+      col9.includes("correo")
+    ) {
       headerRowIdx = r;
       break;
     }
