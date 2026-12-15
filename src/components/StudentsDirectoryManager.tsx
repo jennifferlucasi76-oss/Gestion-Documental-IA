@@ -1967,9 +1967,9 @@ export function StudentsDirectoryManager({
           </div>
         </div>
 
-        <div className="mt-4 overflow-x-auto">
+        <div className="mt-4 max-h-[420px] overflow-y-auto overflow-x-auto pr-1">
           <table className="w-full text-left text-xs">
-            <thead>
+            <thead className="sticky top-0 z-10 bg-[#FAF6F7]">
               <tr className="border-b border-[#EADCDF] bg-[#FAF6F7] text-[11px] uppercase tracking-wider text-[#6F5D60]">
                 <th className="w-10 px-3 py-3 text-center">
                   <input
