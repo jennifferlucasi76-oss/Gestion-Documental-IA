@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   Clock,
   Download,
+  Eye,
   FileText,
   GitBranch,
   Loader2,
@@ -21,6 +22,11 @@ import {
   User,
 } from "lucide-react";
 import type { UserRole } from "@/lib/roles";
+import { DocumentPreviewModal } from "@/components/DocumentPreviewModal";
+import {
+  extractBestExcerpt,
+  splitTextWithHighlights,
+} from "@/lib/search-highlight";
 
 export interface DocTypeFilter {
   id: string;
@@ -150,6 +156,11 @@ export function SemanticSearchWorkspace({
     null
   );
   const [searchLatencyMs, setSearchLatencyMs] = useState<number | null>(null);
+  const [lastSearchedQuery, setLastSearchedQuery] = useState<string>("");
+  const [previewDoc, setPreviewDoc] = useState<{
+    id: string;
+    query?: string;
+  } | null>(null);
 
   // Estado Ingesta IA
   const [uploadFile, setUploadFile] = useState<File | null>(null);
@@ -277,6 +288,7 @@ export function SemanticSearchWorkspace({
         return;
       }
 
+      setLastSearchedQuery(q);
       setSearchResults(payload.results ?? []);
       setSearchLatencyMs(payload.latencyMs ?? null);
     } catch {
@@ -689,6 +701,19 @@ export function SemanticSearchWorkspace({
                           </div>
 
                           <div className="flex shrink-0 flex-wrap gap-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPreviewDoc({
+                                  id: item.document_id,
+                                  query: lastSearchedQuery || query,
+                                })
+                              }
+                              className="inline-flex items-center gap-1.5 rounded-xl border border-ue-crimson/35 bg-ue-crimson-soft/70 px-3 py-1.5 text-xs font-bold text-ue-crimson transition hover:bg-ue-crimson hover:text-white"
+                            >
+                              <Eye className="h-3.5 w-3.5" />
+                              Vista previa
+                            </button>
                             <a
                               href={`/api/documents/${encodeURIComponent(item.document_id)}/download`}
                               className="inline-flex items-center gap-1.5 rounded-xl bg-ue-crimson px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-ue-crimson-dark"
@@ -740,11 +765,37 @@ export function SemanticSearchWorkspace({
                           </div>
                         </div>
 
-                        {/* Fragmento semántico más relevante */}
-                        <blockquote className="mt-3 rounded-xl border-l-4 border-ue-gold bg-background px-4 py-3 text-xs leading-relaxed text-foreground/85">
-                          “{item.chunk_text.slice(0, 420)}
-                          {item.chunk_text.length > 420 ? "..." : ""}”
-                        </blockquote>
+                        {/* Fragmento semántico más relevante con resaltado en dorado */}
+                        {(() => {
+                          const activeQ = lastSearchedQuery || query;
+                          const {
+                            excerpt,
+                            hasLeadingEllipsis,
+                            hasTrailingEllipsis,
+                          } = extractBestExcerpt(item.chunk_text, activeQ, 420);
+                          const segments = splitTextWithHighlights(
+                            excerpt,
+                            activeQ
+                          );
+                          return (
+                            <blockquote className="mt-3 rounded-xl border-l-4 border-ue-gold bg-background px-4 py-3 text-xs leading-relaxed text-foreground/85">
+                              “{hasLeadingEllipsis ? "..." : ""}
+                              {segments.map((seg, sIdx) =>
+                                seg.highlight ? (
+                                  <mark
+                                    key={sIdx}
+                                    className="rounded bg-[#FEF08A] px-0.5 font-semibold text-[#594300] ring-1 ring-[#F8D000]/70"
+                                  >
+                                    {seg.text}
+                                  </mark>
+                                ) : (
+                                  <span key={sIdx}>{seg.text}</span>
+                                )
+                              )}
+                              {hasTrailingEllipsis ? "..." : ""}”
+                            </blockquote>
+                          );
+                        })()}
 
                         {/* Metadatos PLN extraídos */}
                         <div className="mt-3 grid gap-2 rounded-xl border border-ue-border/70 bg-ue-crimson-soft/20 p-3 text-xs sm:grid-cols-3">
@@ -1142,6 +1193,19 @@ export function SemanticSearchWorkspace({
                       </td>
                       <td className="py-3 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPreviewDoc({
+                                id: doc.id,
+                                query: lastSearchedQuery || undefined,
+                              })
+                            }
+                            className="inline-flex items-center gap-1 rounded-lg border border-ue-crimson/30 bg-ue-crimson-soft/60 px-2.5 py-1 text-[11px] font-bold text-ue-crimson transition hover:bg-ue-crimson hover:text-white"
+                          >
+                            <Eye className="h-3 w-3" />
+                            Vista previa
+                          </button>
                           <a
                             href={`/api/documents/${encodeURIComponent(doc.id)}/download`}
                             className="inline-flex items-center gap-1 rounded-lg bg-ue-crimson px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-ue-crimson-dark"
@@ -1192,6 +1256,13 @@ export function SemanticSearchWorkspace({
           </div>
         )}
       </section>
+
+      <DocumentPreviewModal
+        key={previewDoc?.id ?? "closed"}
+        documentId={previewDoc?.id ?? null}
+        highlightQuery={previewDoc?.query}
+        onClose={() => setPreviewDoc(null)}
+      />
     </div>
   );
 }
