@@ -59,9 +59,32 @@ export interface StudentDirectoryRecord {
   updatedAt: string;
 }
 
+export interface TeacherCourseAssignment {
+  id: string;
+  academicYearId: string;
+  teacherId: string;
+  teacherName: string;
+  teacherIdentification: string;
+  /** Claves "grade|parallel" ej. "4to EGB|B", "10mo EGB|A" */
+  courseKeys: string[];
+  updatedAt: string;
+  updatedBy: string;
+}
+
 export interface StudentsDirectoryStore {
   academicYears: AcademicYearRecord[];
   students: StudentDirectoryRecord[];
+  teacherAssignments: TeacherCourseAssignment[];
+}
+
+export function makeCourseKey(grade: string, parallel: string): string {
+  return `${grade.trim()}|${parallel.trim().toUpperCase()}`;
+}
+
+export function formatCourseKey(key: string): string {
+  const [grade, parallel] = key.split("|");
+  if (!grade) return key;
+  return parallel ? `${grade} "${parallel}"` : grade;
 }
 
 export const DEFAULT_YEAR_ID = "year-2026-2027";
@@ -227,6 +250,7 @@ export async function readStudentsStore(): Promise<StudentsDirectoryStore> {
     return {
       academicYears: [createDefaultAcademicYear()],
       students: [],
+      teacherAssignments: [],
     };
   }
 
@@ -264,11 +288,34 @@ export async function readStudentsStore(): Promise<StudentsDirectoryStore> {
         deletedBy: s.deletedBy ?? null,
       }));
 
-    return { academicYears, students };
+    const rawAssignments = Array.isArray(parsed.teacherAssignments)
+      ? parsed.teacherAssignments
+      : [];
+    const teacherAssignments: TeacherCourseAssignment[] = rawAssignments
+      .filter(
+        (a) =>
+          a &&
+          typeof a.teacherId === "string" &&
+          Array.isArray(a.courseKeys) &&
+          validYearIds.has(a.academicYearId)
+      )
+      .map((a) => ({
+        ...a,
+        courseKeys: Array.from(
+          new Set(
+            a.courseKeys
+              .map((k) => String(k).trim())
+              .filter((k) => k.includes("|"))
+          )
+        ),
+      }));
+
+    return { academicYears, students, teacherAssignments };
   } catch {
     return {
       academicYears: [createDefaultAcademicYear()],
       students: [],
+      teacherAssignments: [],
     };
   }
 }

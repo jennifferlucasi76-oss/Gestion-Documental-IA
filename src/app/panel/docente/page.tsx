@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Clock,
   FilePlus2,
+  GraduationCap,
   HeartHandshake,
   ShieldCheck,
   Sparkles,
@@ -13,6 +14,11 @@ import {
 import { requireRoleAccess } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { readAcademicStore, DELIVERABLE_TYPE_LABELS } from "@/lib/academic-store";
+import {
+  formatCourseKey,
+  makeCourseKey,
+  readStudentsStore,
+} from "@/lib/students-store";
 import { RoleDashboardShell } from "@/components/RoleDashboardShell";
 import { DashboardSkeleton } from "@/components/DashboardSkeleton";
 
@@ -33,8 +39,9 @@ async function DocenteContent() {
   const profile = await requireRoleAccess("docente");
   const supabase = await createClient();
 
-  const [store, docsRes] = await Promise.all([
+  const [store, studentsStore, docsRes] = await Promise.all([
     readAcademicStore(),
+    readStudentsStore(),
     supabase
       .from("documents")
       .select("id, title, access_level, created_at, document_types(name)")
@@ -42,6 +49,21 @@ async function DocenteContent() {
       .order("created_at", { ascending: false })
       .limit(40),
   ]);
+
+  const activeYear =
+    studentsStore.academicYears.find((y) => y.isActive) ??
+    studentsStore.academicYears[0];
+  const myYearAssignment = (studentsStore.teacherAssignments ?? []).find(
+    (a) => a.teacherId === profile.id && a.academicYearId === activeYear?.id
+  );
+  const assignedKeys = new Set(myYearAssignment?.courseKeys ?? []);
+  const assignedCoursesList = Array.from(assignedKeys).map(formatCourseKey);
+  const assignedStudentsCount = studentsStore.students.filter(
+    (s) =>
+      s.status !== "retirado" &&
+      s.academicYearId === activeYear?.id &&
+      assignedKeys.has(makeCourseKey(s.grade, s.parallel))
+  ).length;
 
   const myDeliverables = store.deliverables.filter(
     (d) => d.docenteId === profile.id
@@ -128,6 +150,23 @@ async function DocenteContent() {
                 Búsqueda Semántica IA
               </Link>
             </div>
+          </div>
+
+          <div className="mt-4 flex flex-wrap items-center gap-2 pl-2">
+            {assignedCoursesList.length > 0 ? (
+              <span className="inline-flex flex-wrap items-center gap-1.5 rounded-xl border border-ue-crimson/20 bg-ue-crimson-soft/40 px-3 py-1.5 text-xs font-semibold text-ue-crimson-deep">
+                <GraduationCap className="h-4 w-4 text-ue-crimson" />
+                Cursos asignados ({activeYear?.label}):{" "}
+                <strong>{assignedCoursesList.join(" • ")}</strong> (
+                {assignedStudentsCount} estudiantes autorizados)
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900">
+                <GraduationCap className="h-4 w-4 text-amber-600" />
+                Sin cursos asignados aún en {activeYear?.label ?? "el año lectivo"} —
+                solicita tu carga horaria a Secretaría o Rectorado.
+              </span>
+            )}
           </div>
         </section>
 

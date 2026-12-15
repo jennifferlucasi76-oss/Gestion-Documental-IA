@@ -215,6 +215,9 @@ export async function DELETE(request: NextRequest) {
 
   store.academicYears = store.academicYears.filter((y) => y.id !== id);
   store.students = store.students.filter((s) => s.academicYearId !== id);
+  store.teacherAssignments = (store.teacherAssignments ?? []).filter(
+    (a) => a.academicYearId !== id
+  );
 
   if (!store.academicYears.some((y) => y.isActive) && store.academicYears[0]) {
     store.academicYears[0].isActive = true;
