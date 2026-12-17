@@ -128,12 +128,61 @@ export async function readAcademicStore(): Promise<AcademicWorkflowStore> {
   try {
     const text = await data.text();
     const parsed = JSON.parse(text) as Partial<AcademicWorkflowStore>;
+    let deliverables = Array.isArray(parsed.deliverables)
+      ? parsed.deliverables
+      : [];
+    const deceCases = Array.isArray(parsed.deceCases) ? parsed.deceCases : [];
+    let knowledgeEnrichments = Array.isArray(parsed.knowledgeEnrichments)
+      ? parsed.knowledgeEnrichments
+      : [];
+
+    // Sincronización automática: descartar entregables/enriquecimientos cuyos
+    // documentos ya fueron eliminados de public.documents.
+    const referencedDocIds = Array.from(
+      new Set([
+        ...deliverables.map((d) => d.documentId).filter(Boolean),
+        ...knowledgeEnrichments.map((k) => k.documentId).filter(Boolean),
+      ])
+    );
+
+    if (referencedDocIds.length > 0) {
+      const { data: existingDocs, error: docsErr } = await admin
+        .from("documents")
+        .select("id")
+        .in("id", referencedDocIds);
+
+      if (!docsErr && Array.isArray(existingDocs)) {
+        const existingSet = new Set(existingDocs.map((row) => row.id));
+        const prunedDeliverables = deliverables.filter((d) =>
+          existingSet.has(d.documentId)
+        );
+        const prunedEnrichments = knowledgeEnrichments.filter((k) =>
+          existingSet.has(k.documentId)
+        );
+
+        if (
+          prunedDeliverables.length !== deliverables.length ||
+          prunedEnrichments.length !== knowledgeEnrichments.length
+        ) {
+          deliverables = prunedDeliverables;
+          knowledgeEnrichments = prunedEnrichments;
+          try {
+            await writeAcademicStore({
+              deliverables,
+              deceCases,
+              knowledgeEnrichments,
+            });
+          } catch {
+            // No bloquear la lectura si falla la persistencia de limpieza
+          }
+        }
+      }
+    }
+
     return {
-      deliverables: Array.isArray(parsed.deliverables) ? parsed.deliverables : [],
-      deceCases: Array.isArray(parsed.deceCases) ? parsed.deceCases : [],
-      knowledgeEnrichments: Array.isArray(parsed.knowledgeEnrichments)
-        ? parsed.knowledgeEnrichments
-        : [],
+      deliverables,
+      deceCases,
+      knowledgeEnrichments,
     };
   } catch {
     return { deliverables: [], deceCases: [], knowledgeEnrichments: [] };

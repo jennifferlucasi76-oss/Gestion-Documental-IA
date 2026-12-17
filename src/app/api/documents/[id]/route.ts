@@ -1,5 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { readAcademicStore, writeAcademicStore } from "@/lib/academic-store";
+import {
+  readSecretariaStore,
+  writeSecretariaStore,
+} from "@/lib/secretaria-store";
 
 export async function DELETE(
   _request: NextRequest,
@@ -70,7 +75,43 @@ export async function DELETE(
     );
   }
 
-  // 3. Registrar trazabilidad en bitácora
+  // 3. Limpiar referencias huérfanas en flujos de Revisión Docente y Secretaría
+  try {
+    const [academicStore, secretariaStore] = await Promise.all([
+      readAcademicStore(),
+      readSecretariaStore(),
+    ]);
+
+    const nextDeliverables = academicStore.deliverables.filter(
+      (d) => d.documentId !== doc.id
+    );
+    const nextEnrichments = (academicStore.knowledgeEnrichments ?? []).filter(
+      (k) => k.documentId !== doc.id
+    );
+    if (
+      nextDeliverables.length !== academicStore.deliverables.length ||
+      nextEnrichments.length !== (academicStore.knowledgeEnrichments ?? []).length
+    ) {
+      await writeAcademicStore({
+        ...academicStore,
+        deliverables: nextDeliverables,
+        knowledgeEnrichments: nextEnrichments,
+      });
+    }
+
+    if (secretariaStore.validations[doc.id]) {
+      const nextValidations = { ...secretariaStore.validations };
+      delete nextValidations[doc.id];
+      await writeSecretariaStore({
+        ...secretariaStore,
+        validations: nextValidations,
+      });
+    }
+  } catch {
+    // No bloquear la eliminación principal por sincronización auxiliar
+  }
+
+  // 4. Registrar trazabilidad en bitácora
   try {
     await supabase.from("audit_logs").insert({
       user_id: user.id,
