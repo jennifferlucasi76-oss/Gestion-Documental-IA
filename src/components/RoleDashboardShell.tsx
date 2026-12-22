@@ -23,6 +23,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { LogoutButton } from "@/components/LogoutButton";
+import { ResponsivePanelLayout } from "@/components/ResponsivePanelLayout";
 import {
   ROLE_CONFIG,
   type RoleModuleCard,
@@ -78,33 +79,31 @@ export function RoleDashboardShell({
 }) {
   const config = ROLE_CONFIG[roleKey];
 
-  return (
-    <div className="min-h-screen flex flex-col bg-background lg:flex-row">
-      {/* Barra lateral institucional */}
-      <aside className="flex w-full shrink-0 flex-col border-b border-ue-border bg-white lg:w-72 lg:border-b-0 lg:border-r">
-        <div className="flex items-center gap-3 border-b border-ue-border px-5 py-4">
-          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-ue-crimson-soft/60 p-1 ring-1 ring-ue-border">
-            <Image
-              src="/logo-ue-sanjose.png"
-              alt="Unidad Educativa San José"
-              width={42}
-              height={50}
-              priority
-              className="h-10 w-auto object-contain"
-            />
-          </div>
-          <div className="min-w-0">
-            <p className="truncate text-sm font-bold tracking-tight text-ue-crimson-deep">
-              Unidad Educativa San José
-            </p>
-            <p className="truncate text-xs text-foreground/60">
-              Sistema Documental • SGDI-IA
-            </p>
-          </div>
+  const sidebarContent = (
+    <>
+      <div className="flex items-center gap-3 border-b border-ue-border px-5 py-4">
+        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-ue-crimson-soft/60 p-1 ring-1 ring-ue-border">
+          <Image
+            src="/logo-ue-sanjose.png"
+            alt="Unidad Educativa San José"
+            width={42}
+            height={50}
+            priority
+            className="h-10 w-auto object-contain"
+          />
         </div>
+        <div className="min-w-0 pr-6 md:pr-0">
+          <p className="truncate text-sm font-bold tracking-tight text-ue-crimson-deep">
+            Unidad Educativa San José
+          </p>
+          <p className="truncate text-xs text-foreground/60">
+            Sistema Documental • SGDI-IA
+          </p>
+        </div>
+      </div>
 
-        {/* Navegación principal del rol */}
-        <nav className="flex-1 space-y-6 p-4">
+      {/* Navegación principal del rol */}
+      <nav className="flex-1 space-y-6 p-4">
           <div>
             <p className="px-3 text-[11px] font-semibold uppercase tracking-wider text-ue-gray">
               Menú principal
@@ -551,31 +550,17 @@ export function RoleDashboardShell({
             </div>
           </div>
         </div>
-      </aside>
+    </>
+  );
 
-      {/* Contenido principal */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        {/* Encabezado superior carmesí + línea dorada */}
-        <header className="sticky top-0 z-10 border-b border-ue-crimson-deep bg-ue-crimson text-white shadow-sm">
-          <div className="h-1 w-full bg-ue-gold" />
-          <div className="flex items-center justify-between gap-4 px-5 py-3.5 sm:px-8">
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="rounded-full bg-ue-gold px-2.5 py-0.5 text-[11px] font-bold text-ue-crimson-deep">
-                  {config.badge}
-                </span>
-              </div>
-              <h1 className="mt-1 truncate text-lg font-bold tracking-tight sm:text-xl">
-                {pageTitle ?? config.title}
-              </h1>
-            </div>
-
-            <LogoutButton />
-          </div>
-        </header>
-
-        <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 p-5 sm:p-8">
-          {children ? (
+  return (
+    <ResponsivePanelLayout
+      sidebar={sidebarContent}
+      headerBadge={config.badge}
+      headerTitle={pageTitle ?? config.title}
+      headerActions={<LogoutButton />}
+    >
+      {children ? (
             children
           ) : (
             <>
@@ -668,8 +653,6 @@ export function RoleDashboardShell({
               </section>
             </>
           )}
-        </main>
-      </div>
-    </div>
+    </ResponsivePanelLayout>
   );
 }
