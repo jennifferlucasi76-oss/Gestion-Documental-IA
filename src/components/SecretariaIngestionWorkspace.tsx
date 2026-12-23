@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Clock,
   Download,
+  Eye,
   FileText,
   Loader2,
   ShieldCheck,
@@ -14,6 +15,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
+import { DocumentPreviewModal } from "@/components/DocumentPreviewModal";
 
 export interface DigitizedDocRow {
   id: string;
@@ -88,6 +90,7 @@ export function SecretariaIngestionWorkspace({
   const [verifyMap, setVerifyMap] = useState<
     Record<string, { loading: boolean; verified?: boolean }>
   >({});
+  const [previewDocId, setPreviewDocId] = useState<string | null>(null);
 
   const allDocsSelected =
     docs.length > 0 && docs.every((d) => selectedDocIds.has(d.id));
@@ -708,6 +711,15 @@ export function SecretariaIngestionWorkspace({
                         <div className="inline-flex items-center gap-1.5">
                           <button
                             type="button"
+                            onClick={() => setPreviewDocId(doc.id)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-ue-crimson/30 bg-ue-crimson-soft/60 px-2.5 py-1 text-[11px] font-bold text-ue-crimson transition hover:bg-ue-crimson hover:text-white"
+                          >
+                            <Eye className="h-3 w-3" />
+                            Vista previa
+                          </button>
+
+                          <button
+                            type="button"
                             onClick={() => handleVerify(doc.id)}
                             disabled={vState?.loading}
                             className="inline-flex items-center gap-1 rounded-lg border border-ue-border bg-white px-2 py-1 text-[11px] font-semibold text-foreground/80 hover:border-emerald-600/40"
@@ -751,6 +763,12 @@ export function SecretariaIngestionWorkspace({
           </table>
         </div>
       </section>
+
+      <DocumentPreviewModal
+        key={previewDocId ?? "closed"}
+        documentId={previewDocId}
+        onClose={() => setPreviewDocId(null)}
+      />
     </div>
   );
 }
