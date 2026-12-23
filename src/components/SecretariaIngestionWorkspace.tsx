@@ -120,7 +120,7 @@ export function SecretariaIngestionWorkspace({
         const uniqueNew = list.filter(
           (f) => !existingNames.has(`${f.name}-${f.size}`)
         );
-        return [...prev, ...uniqueNew].slice(0, 15);
+        return [...prev, ...uniqueNew].slice(0, 100);
       });
     }
     e.target.value = "";
@@ -359,7 +359,7 @@ export function SecretariaIngestionWorkspace({
           <div className="grid gap-4 lg:grid-cols-12">
             <div className="lg:col-span-8">
               <label className="block text-xs font-semibold text-foreground/75">
-                Seleccionar uno o varios archivos (.pdf o .docx, máx. 15 por lote)
+                Seleccionar uno o varios archivos (.pdf o .docx, máx. 100 por lote)
               </label>
               <label className="mt-1.5 flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-ue-crimson/35 bg-ue-crimson-soft/20 px-5 py-7 text-center transition hover:border-ue-crimson hover:bg-ue-crimson-soft/40">
                 <Upload className="h-7 w-7 text-ue-crimson" />
@@ -485,10 +485,21 @@ export function SecretariaIngestionWorkspace({
           {/* Cola de archivos listos para subir */}
           {selectedFiles.length > 0 && (
             <div className="rounded-2xl border border-ue-border bg-background p-4">
-              <p className="text-xs font-bold text-foreground">
-                Cola lista para digitalizar ({selectedFiles.length}):
-              </p>
-              <div className="mt-2.5 flex flex-wrap gap-2">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-bold text-foreground">
+                  Cola lista para digitalizar ({selectedFiles.length}):
+                </p>
+                {!processing && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedFiles([])}
+                    className="text-[11px] font-semibold text-ue-crimson hover:underline"
+                  >
+                    Limpiar cola
+                  </button>
+                )}
+              </div>
+              <div className="mt-2.5 flex max-h-48 flex-wrap gap-2 overflow-y-auto pr-1">
                 {selectedFiles.map((f, idx) => (
                   <span
                     key={`${f.name}-${idx}`}
@@ -518,8 +529,9 @@ export function SecretariaIngestionWorkspace({
           {batchResults.length > 0 && (
             <div className="space-y-2 rounded-2xl border border-ue-border bg-background/60 p-4">
               <p className="text-xs font-bold uppercase tracking-wider text-ue-crimson">
-                Resultado del Lote de Digitalización
+                Resultado del Lote de Digitalización ({batchResults.length})
               </p>
+              <div className="max-h-64 space-y-2 overflow-y-auto pr-1">
               {batchResults.map((item, idx) => (
                 <div
                   key={`${item.fileName}-${idx}`}
@@ -558,6 +570,7 @@ export function SecretariaIngestionWorkspace({
                   </span>
                 </div>
               ))}
+              </div>
             </div>
           )}
         </form>

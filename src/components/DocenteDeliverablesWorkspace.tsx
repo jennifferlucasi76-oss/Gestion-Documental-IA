@@ -147,7 +147,7 @@ export function DocenteDeliverablesWorkspace({
       setSelectedFiles((prev) => {
         const seen = new Set(prev.map((f) => `${f.name}-${f.size}`));
         const next = list.filter((f) => !seen.has(`${f.name}-${f.size}`));
-        return [...prev, ...next].slice(0, 15);
+        return [...prev, ...next].slice(0, 100);
       });
     }
     e.target.value = "";
@@ -451,7 +451,7 @@ export function DocenteDeliverablesWorkspace({
               </h3>
               <p className="text-xs text-foreground/60">
                 {uploadMode === "auto"
-                  ? "Sube 1 o hasta 15 archivos Word (.docx) o PDF — la IA detecta tipo, área, curso, paralelo y período del contenido"
+                  ? "Sube 1 o hasta 100 archivos Word (.docx) o PDF — la IA detecta tipo, área, curso, paralelo y período del contenido"
                   : "Completa manualmente el tipo, área, curso/paralelo y período; el sistema igualmente valida con IA y convierte Word a PDF SHA-256"}
               </p>
             </div>
@@ -509,7 +509,7 @@ export function DocenteDeliverablesWorkspace({
                   </p>
                   <p className="mt-0.5 text-xs text-ue-gray">
                     Planificaciones Microcurriculares, Registros de
-                    Calificaciones o Actas Parciales (máx. 15 por lote)
+                    Calificaciones o Actas Parciales (máx. 100 por lote)
                   </p>
                   <input
                     type="file"
@@ -562,11 +562,22 @@ export function DocenteDeliverablesWorkspace({
             {/* Cola de archivos listos para subir */}
             {selectedFiles.length > 0 && (
               <div className="rounded-2xl border border-ue-border bg-background p-4">
-                <p className="text-xs font-bold text-foreground">
-                  Archivos listos para clasificar con IA ({selectedFiles.length}
-                  ):
-                </p>
-                <div className="mt-2.5 flex flex-wrap gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-bold text-foreground">
+                    Archivos listos para clasificar con IA ({selectedFiles.length}
+                    ):
+                  </p>
+                  {!uploading && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedFiles([])}
+                      className="text-[11px] font-semibold text-ue-crimson hover:underline"
+                    >
+                      Limpiar cola
+                    </button>
+                  )}
+                </div>
+                <div className="mt-2.5 flex max-h-48 flex-wrap gap-2 overflow-y-auto pr-1">
                   {selectedFiles.map((f, idx) => (
                     <span
                       key={`${f.name}-${idx}`}
@@ -596,8 +607,10 @@ export function DocenteDeliverablesWorkspace({
             {batchResults.length > 0 && (
               <div className="space-y-2 rounded-2xl border border-ue-border bg-background/60 p-4">
                 <p className="text-xs font-bold uppercase tracking-wider text-ue-crimson">
-                  Resultado de Clasificación Automática IA
+                  Resultado de Clasificación Automática IA ({batchResults.length}
+                  )
                 </p>
+                <div className="max-h-64 space-y-2 overflow-y-auto pr-1">
                 {batchResults.map((item, idx) => (
                   <div
                     key={`${item.fileName}-${idx}`}
@@ -636,6 +649,7 @@ export function DocenteDeliverablesWorkspace({
                     </span>
                   </div>
                 ))}
+                </div>
               </div>
             )}
           </form>
