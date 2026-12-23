@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import ExcelJS from "exceljs";
 import { verifyRectorApiCaller } from "@/lib/supabase/admin";
+import {
+  formatAuditDetail,
+  resolveAuditEventMeta,
+} from "@/lib/audit-format";
 
 function formatDateEc(iso: string): string {
   try {
@@ -103,15 +107,17 @@ export async function GET() {
 
   (logsRes.data ?? []).forEach((log, idx) => {
     const actor = log.user_id ? profileMap.get(log.user_id) : undefined;
+    const rawDetails = (log.details as Record<string, unknown> | null) ?? null;
+    const eventMeta = resolveAuditEventMeta(log.action, rawDetails);
     const row = auditSheet.getRow(5 + idx);
-    row.height = 21;
+    row.height = 22;
     const values = [
       formatDateEc(log.created_at),
-      log.action,
+      eventMeta.label,
       actor?.full_name ?? "Sistema",
       actor?.identification ?? "—",
       actor?.role ?? "—",
-      JSON.stringify(log.details ?? {}),
+      formatAuditDetail(log.action, rawDetails),
     ];
     values.forEach((v, cIdx) => {
       const cell = row.getCell(cIdx + 1);

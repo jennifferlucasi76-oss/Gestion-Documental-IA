@@ -16,6 +16,8 @@ import {
 export interface AuditLogRow {
   id: string;
   action: string;
+  actionLabel: string;
+  actionBadgeClass: string;
   actorName: string;
   actorId: string;
   actorRole: string;
@@ -40,53 +42,6 @@ interface BatchVerifyResponse {
   checkedAt: string;
   results: BatchVerifyItem[];
 }
-
-const ACTION_META: Record<string, { label: string; badgeClass: string }> = {
-  LOGIN: {
-    label: "Inicio de sesión",
-    badgeClass: "bg-blue-50 text-blue-700 border-blue-500/20",
-  },
-  CREATE_USER: {
-    label: "Usuario creado",
-    badgeClass: "bg-emerald-50 text-emerald-700 border-emerald-600/20",
-  },
-  BULK_IMPORT_USERS: {
-    label: "Carga masiva Excel",
-    badgeClass: "bg-ue-gold-soft text-[#7A5900] border-ue-gold-dark/25",
-  },
-  DELETE_USER: {
-    label: "Usuario eliminado",
-    badgeClass: "bg-ue-crimson-soft text-ue-crimson border-ue-crimson/20",
-  },
-  CHANGE_PASSWORD: {
-    label: "Cambio de clave",
-    badgeClass: "bg-indigo-50 text-indigo-700 border-indigo-500/20",
-  },
-  UPLOAD: {
-    label: "Documento cargado",
-    badgeClass: "bg-emerald-50 text-emerald-700 border-emerald-600/20",
-  },
-  SEARCH: {
-    label: "Búsqueda semántica",
-    badgeClass: "bg-slate-100 text-slate-700 border-slate-300",
-  },
-  DOWNLOAD: {
-    label: "Descarga segura",
-    badgeClass: "bg-amber-50 text-amber-700 border-amber-500/25",
-  },
-  VERIFY_HASH: {
-    label: "Verificación SHA-256",
-    badgeClass: "bg-emerald-50 text-emerald-700 border-emerald-600/20",
-  },
-  DELETE_DOCUMENT: {
-    label: "Documento eliminado",
-    badgeClass: "bg-ue-crimson-soft text-ue-crimson border-ue-crimson/20",
-  },
-  UPDATE_TAXONOMY: {
-    label: "Política / Taxonomía",
-    badgeClass: "bg-ue-gold-soft text-[#7A5900] border-ue-gold-dark/25",
-  },
-};
 
 export function AuditComplianceWorkspace({
   totalEvents,
@@ -140,6 +95,10 @@ export function AuditComplianceWorkspace({
     }
   }
 
+  const actionOptions = Array.from(
+    new Map(initialLogs.map((l) => [l.action, l.actionLabel])).entries()
+  ).sort((a, b) => a[1].localeCompare(b[1], "es"));
+
   const filteredLogs = initialLogs.filter((row) => {
     if (actionFilter !== "all" && row.action !== actionFilter) return false;
     if (dateFrom && row.createdAtIso.slice(0, 10) < dateFrom) return false;
@@ -150,7 +109,7 @@ export function AuditComplianceWorkspace({
       row.actorName.toLowerCase().includes(q) ||
       row.actorId.toLowerCase().includes(q) ||
       row.detail.toLowerCase().includes(q) ||
-      row.action.toLowerCase().includes(q)
+      row.actionLabel.toLowerCase().includes(q)
     );
   });
 
@@ -386,9 +345,9 @@ export function AuditComplianceWorkspace({
               className="rounded-xl border border-ue-border bg-background px-3 py-1.5 text-xs font-medium text-foreground outline-none focus:border-ue-crimson focus:bg-white"
             >
               <option value="all">Todas las acciones</option>
-              {Object.entries(ACTION_META).map(([key, meta]) => (
+              {actionOptions.map(([key, label]) => (
                 <option key={key} value={key}>
-                  {meta.label}
+                  {label}
                 </option>
               ))}
             </select>
@@ -432,38 +391,32 @@ export function AuditComplianceWorkspace({
                   </td>
                 </tr>
               ) : (
-                filteredLogs.map((ev) => {
-                  const meta = ACTION_META[ev.action] ?? {
-                    label: ev.action,
-                    badgeClass: "bg-slate-100 text-slate-700 border-slate-300",
-                  };
-                  return (
-                    <tr key={ev.id} className="hover:bg-ue-crimson-soft/15">
-                      <td className="py-2.5 pr-3 whitespace-nowrap font-mono text-[11px] text-ue-gray">
-                        {ev.createdAtLabel}
-                      </td>
-                      <td className="py-2.5 pr-3 whitespace-nowrap">
-                        <span
-                          className={`inline-flex rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${meta.badgeClass}`}
-                        >
-                          {meta.label}
-                        </span>
-                      </td>
-                      <td className="py-2.5 pr-3">
-                        <p className="font-semibold text-foreground">
-                          {ev.actorName}
-                        </p>
-                        <p className="font-mono text-[10px] text-ue-gray">
-                          C.I. {ev.actorId}
-                        </p>
-                      </td>
-                      <td className="py-2.5 pr-3 whitespace-nowrap text-foreground/75">
-                        {ev.actorRole}
-                      </td>
-                      <td className="py-2.5 text-foreground/80">{ev.detail}</td>
-                    </tr>
-                  );
-                })
+                filteredLogs.map((ev) => (
+                  <tr key={ev.id} className="hover:bg-ue-crimson-soft/15">
+                    <td className="py-2.5 pr-3 whitespace-nowrap font-mono text-[11px] text-ue-gray">
+                      {ev.createdAtLabel}
+                    </td>
+                    <td className="py-2.5 pr-3 whitespace-nowrap">
+                      <span
+                        className={`inline-flex rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${ev.actionBadgeClass}`}
+                      >
+                        {ev.actionLabel}
+                      </span>
+                    </td>
+                    <td className="py-2.5 pr-3">
+                      <p className="font-semibold text-foreground">
+                        {ev.actorName}
+                      </p>
+                      <p className="font-mono text-[10px] text-ue-gray">
+                        C.I. {ev.actorId}
+                      </p>
+                    </td>
+                    <td className="py-2.5 pr-3 whitespace-nowrap text-foreground/75">
+                      {ev.actorRole}
+                    </td>
+                    <td className="py-2.5 text-foreground/80">{ev.detail}</td>
+                  </tr>
+                ))
               )}
             </tbody>
           </table>
