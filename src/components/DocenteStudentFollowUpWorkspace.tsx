@@ -122,6 +122,17 @@ export function DocenteStudentFollowUpWorkspace({
   const [gradeCourse, setGradeCourse] = useState("");
   const [showStudentSuggestions, setShowStudentSuggestions] = useState(false);
 
+  const courseOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const st of directoryStudents) {
+      counts.set(st.gradeCourse, (counts.get(st.gradeCourse) ?? 0) + 1);
+    }
+    return assignedCourseLabels.map((label) => ({
+      label,
+      count: counts.get(label) ?? 0,
+    }));
+  }, [assignedCourseLabels, directoryStudents]);
+
   const indexedStudents = useMemo(
     () =>
       directoryStudents.map((st) => ({
@@ -133,14 +144,21 @@ export function DocenteStudentFollowUpWorkspace({
     [directoryStudents]
   );
 
+  const courseFilteredStudents = useMemo(() => {
+    if (gradeCourse && assignedCourseLabels.includes(gradeCourse)) {
+      return indexedStudents.filter((st) => st.gradeCourse === gradeCourse);
+    }
+    return indexedStudents;
+  }, [indexedStudents, gradeCourse, assignedCourseLabels]);
+
   const liveStudentSuggestions = useMemo(() => {
     const q = normalizeText(studentName);
-    if (!q) return indexedStudents.slice(0, 8);
+    if (!q) return courseFilteredStudents;
     const tokens = q.split(" ").filter(Boolean);
-    return indexedStudents
-      .filter((st) => tokens.every((t) => st.searchBlob.includes(t)))
-      .slice(0, 10);
-  }, [studentName, indexedStudents]);
+    return courseFilteredStudents.filter((st) =>
+      tokens.every((t) => st.searchBlob.includes(t))
+    );
+  }, [studentName, courseFilteredStudents]);
   const [category, setCategory] = useState<DeceCategory>("rendimiento");
   const [priority, setPriority] = useState<DecePriority>("media");
   const [summary, setSummary] = useState("");
@@ -365,8 +383,7 @@ export function DocenteStudentFollowUpWorkspace({
                     Por protección de datos (LOPDP), el buscador solo muestra
                     estudiantes de tus cursos asignados. Solicita a{" "}
                     <strong>Secretaría</strong> o <strong>Rectorado</strong>{" "}
-                    asignar tus paralelos en{" "}
-                    <em>Estudiantes y Padres → Asignar Cursos a Docentes</em>.
+                    asignar tus paralelos en <em>Asignación Docente</em>.
                   </p>
                 </div>
               </div>
@@ -405,7 +422,6 @@ export function DocenteStudentFollowUpWorkspace({
                       onClick={() => {
                         setStudentName("");
                         setStudentCode("");
-                        setGradeCourse("");
                       }}
                       className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-ue-gray hover:text-ue-crimson"
                       aria-label="Limpiar estudiante"
@@ -417,9 +433,12 @@ export function DocenteStudentFollowUpWorkspace({
 
                 {showStudentSuggestions &&
                   liveStudentSuggestions.length > 0 && (
-                    <div className="absolute left-0 right-0 z-30 mt-1 max-h-60 overflow-y-auto rounded-2xl border border-ue-crimson/25 bg-white p-1.5 shadow-xl">
-                      <p className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-ue-gray">
-                        Estudiantes en el padrón (clic para autocompletar)
+                    <div className="absolute left-0 right-0 z-30 mt-1 max-h-72 overflow-y-auto rounded-2xl border border-ue-crimson/25 bg-white p-1.5 shadow-xl">
+                      <p className="sticky top-0 z-10 bg-white px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-ue-crimson">
+                        {gradeCourse &&
+                        assignedCourseLabels.includes(gradeCourse)
+                          ? `${gradeCourse} • ${liveStudentSuggestions.length} estudiante(s)`
+                          : `Todos mis estudiantes (${liveStudentSuggestions.length})`}
                       </p>
                       {liveStudentSuggestions.map((st) => (
                         <button
@@ -470,14 +489,46 @@ export function DocenteStudentFollowUpWorkspace({
                 <label className="block text-xs font-semibold text-foreground/75">
                   Curso / Paralelo *
                 </label>
-                <input
-                  type="text"
-                  required
-                  value={gradeCourse}
-                  onChange={(e) => setGradeCourse(e.target.value)}
-                  placeholder='Ej.: 10mo EGB "A"'
-                  className="mt-1 w-full rounded-xl border border-ue-border bg-background px-3 py-2 text-xs text-foreground outline-none focus:border-ue-crimson"
-                />
+                {courseOptions.length > 0 ? (
+                  <select
+                    required
+                    value={gradeCourse}
+                    onChange={(e) => {
+                      const nextCourse = e.target.value;
+                      setGradeCourse(nextCourse);
+                      if (nextCourse && studentName) {
+                        const stillMatches = directoryStudents.some(
+                          (st) =>
+                            st.studentName === studentName &&
+                            st.gradeCourse === nextCourse
+                        );
+                        if (!stillMatches) {
+                          setStudentName("");
+                          setStudentCode("");
+                        }
+                      }
+                    }}
+                    className="mt-1 w-full rounded-xl border border-ue-border bg-background px-3 py-2 text-xs text-foreground outline-none focus:border-ue-crimson"
+                  >
+                    <option value="">
+                      — Todos mis cursos ({directoryStudents.length} est.) —
+                    </option>
+                    {courseOptions.map((c) => (
+                      <option key={c.label} value={c.label}>
+                        {c.label} ({c.count} est.)
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    type="text"
+                    required
+                    value={gradeCourse}
+                    onChange={(e) => setGradeCourse(e.target.value)}
+                    placeholder='Ej.: 10mo EGB "A"'
+                    className="mt-1 w-full rounded-xl border border-ue-border bg-background px-3 py-2 text-xs text-foreground outline-none focus:border-ue-crimson"
+                  />
+                )}
               </div>
             </div>
 
