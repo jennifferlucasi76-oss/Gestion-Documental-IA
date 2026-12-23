@@ -213,6 +213,25 @@ export function RoleDashboardShell({
                 <>
                   <li>
                     <Link
+                      href="/panel/rector/ingesta"
+                      className={`flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold transition ${
+                        activeNav === "ingesta"
+                          ? "bg-ue-crimson text-white shadow-sm shadow-ue-crimson/20"
+                          : "text-foreground/75 hover:bg-ue-crimson-soft/70 hover:text-ue-crimson"
+                      }`}
+                    >
+                      <Upload
+                        className={`h-4 w-4 ${
+                          activeNav === "ingesta"
+                            ? "text-ue-gold"
+                            : "text-ue-crimson/70"
+                        }`}
+                      />
+                      Ingreso y Digitalización
+                    </Link>
+                  </li>
+                  <li>
+                    <Link
                       href="/panel/rector/revision"
                       className={`flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold transition ${
                         activeNav === "revision"

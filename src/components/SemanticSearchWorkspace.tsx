@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ChangeEvent, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import {
   AlertCircle,
   Building2,
@@ -17,7 +17,6 @@ import {
   Sparkles,
   Tag,
   Trash2,
-  Upload,
   User,
 } from "lucide-react";
 import type { UserRole } from "@/lib/roles";
@@ -80,32 +79,6 @@ interface RelatedDocItem {
   file_name: string;
 }
 
-interface IngestResult {
-  document: {
-    id: string;
-    title: string;
-    file_name: string;
-    file_type: string;
-    sha256_hash: string;
-    confidence_score: number;
-    access_level: "publico" | "interno" | "confidencial";
-    documentTypeName: string;
-    classificationReason: string;
-    chunksIndexed: number;
-    pages: number | null;
-    metadata: {
-      emission_date: string | null;
-      author: string | null;
-      origin_department: string | null;
-      topic: string | null;
-      keywords: string[];
-      entities: Array<{ text: string; type: string }>;
-      summary: string | null;
-    };
-  };
-  processingMs: number;
-}
-
 const ACCESS_STYLES: Record<
   "publico" | "interno" | "confidencial",
   { label: string; className: string }
@@ -141,7 +114,6 @@ export function SemanticSearchWorkspace({
   initialDocuments: IndexedDocumentItem[];
   aiConfigured: boolean;
 }) {
-  const [activeTab, setActiveTab] = useState<"buscar" | "ingestar">("buscar");
   const [documents, setDocuments] =
     useState<IndexedDocumentItem[]>(initialDocuments);
 
@@ -161,14 +133,6 @@ export function SemanticSearchWorkspace({
     query?: string;
   } | null>(null);
 
-  // Estado Ingesta IA
-  const [uploadFile, setUploadFile] = useState<File | null>(null);
-  const [customTitle, setCustomTitle] = useState("");
-  const [accessLevelOverride, setAccessLevelOverride] = useState<string>("");
-  const [ingesting, setIngesting] = useState(false);
-  const [ingestError, setIngestError] = useState<string | null>(null);
-  const [ingestResult, setIngestResult] = useState<IngestResult | null>(null);
-
   // Estado interactivo por documento (Relacionados + Verificación SHA-256)
   const [relatedMap, setRelatedMap] = useState<
     Record<string, { loading: boolean; items: RelatedDocItem[] | null }>
@@ -182,77 +146,8 @@ export function SemanticSearchWorkspace({
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  const canIngestInstitutional = userRole === "rector";
-  const canAssignConfidential =
-    userRole === "rector" || userRole === "secretaria";
   const canDeleteDocuments =
     userRole === "rector" || userRole === "secretaria";
-
-  async function refreshDocuments() {
-    const res = await fetch("/api/documents", { cache: "no-store" });
-    if (!res.ok) return;
-    const payload = (await res.json()) as {
-      documents?: Array<{
-        id: string;
-        title: string;
-        file_name: string;
-        file_type: string;
-        file_size_bytes: number;
-        sha256_hash: string;
-        confidence_score: number | null;
-        access_level: "publico" | "interno" | "confidencial";
-        created_at: string;
-        document_types: { name: string } | { name: string }[] | null;
-        document_metadata:
-          | {
-              emission_date: string | null;
-              author: string | null;
-              origin_department: string | null;
-              topic: string | null;
-              keywords: string[] | null;
-              summary: string | null;
-            }
-          | Array<{
-              emission_date: string | null;
-              author: string | null;
-              origin_department: string | null;
-              topic: string | null;
-              keywords: string[] | null;
-              summary: string | null;
-            }>
-          | null;
-      }>;
-    };
-
-    const mapped: IndexedDocumentItem[] = (payload.documents ?? []).map((d) => {
-      const dt = Array.isArray(d.document_types)
-        ? d.document_types[0]
-        : d.document_types;
-      const meta = Array.isArray(d.document_metadata)
-        ? d.document_metadata[0]
-        : d.document_metadata;
-      return {
-        id: d.id,
-        title: d.title,
-        file_name: d.file_name,
-        file_type: d.file_type,
-        file_size_bytes: d.file_size_bytes,
-        sha256_hash: d.sha256_hash,
-        confidence_score: d.confidence_score,
-        access_level: d.access_level,
-        document_type_name: dt?.name ?? null,
-        created_at: d.created_at,
-        emission_date: meta?.emission_date ?? null,
-        author: meta?.author ?? null,
-        origin_department: meta?.origin_department ?? null,
-        topic: meta?.topic ?? null,
-        keywords: meta?.keywords ?? [],
-        summary: meta?.summary ?? null,
-      };
-    });
-
-    setDocuments(mapped);
-  }
 
   async function runSemanticSearch(customQuery?: string) {
     const q = (customQuery ?? query).trim();
@@ -300,64 +195,6 @@ export function SemanticSearchWorkspace({
   async function handleSearchSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     await runSemanticSearch();
-  }
-
-  function handleUploadFileChange(e: ChangeEvent<HTMLInputElement>) {
-    setIngestError(null);
-    setIngestResult(null);
-    const file = e.target.files?.[0] ?? null;
-    if (!file) {
-      setUploadFile(null);
-      return;
-    }
-    const lower = file.name.toLowerCase();
-    if (!lower.endsWith(".pdf") && !lower.endsWith(".docx")) {
-      setIngestError("Formato no permitido. Solo se aceptan archivos .pdf y .docx.");
-      setUploadFile(null);
-      return;
-    }
-    setUploadFile(file);
-  }
-
-  async function handleIngestSubmit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    setIngestError(null);
-    setIngestResult(null);
-
-    if (!uploadFile) {
-      setIngestError("Selecciona primero un archivo .pdf o .docx.");
-      return;
-    }
-
-    setIngesting(true);
-    try {
-      const formData = new FormData();
-      formData.append("file", uploadFile);
-      if (customTitle.trim()) formData.append("title", customTitle.trim());
-      if (accessLevelOverride) formData.append("accessLevel", accessLevelOverride);
-
-      const res = await fetch("/api/documents", {
-        method: "POST",
-        body: formData,
-      });
-
-      const payload = (await res.json()) as IngestResult & { error?: string };
-
-      if (!res.ok) {
-        setIngestError(payload.error || "No se pudo procesar el documento.");
-        return;
-      }
-
-      setIngestResult(payload);
-      setUploadFile(null);
-      setCustomTitle("");
-      setAccessLevelOverride("");
-      await refreshDocuments();
-    } catch {
-      setIngestError("Error de conexión durante la ingesta con IA.");
-    } finally {
-      setIngesting(false);
-    }
   }
 
   async function handleLoadRelated(docId: string) {
@@ -457,7 +294,7 @@ export function SemanticSearchWorkspace({
         </div>
       )}
 
-      {/* Encabezado con selector Búsqueda Semántica / Ingesta IA */}
+      {/* Encabezado Búsqueda Semántica IA */}
       <section className="rounded-3xl border border-ue-border bg-white p-6 shadow-sm">
         <div className="flex flex-col justify-between gap-4 border-b border-ue-border pb-5 sm:flex-row sm:items-center">
           <div>
@@ -466,59 +303,28 @@ export function SemanticSearchWorkspace({
               OpenAI Embeddings 768D + pgvector + PLN
             </div>
             <h2 className="mt-2 text-lg font-bold text-foreground sm:text-xl">
-              Motor Inteligente de Recuperación y Clasificación Documental
+              Motor Inteligente de Búsqueda y Recuperación Documental
             </h2>
             <p className="mt-0.5 text-xs text-foreground/65 sm:text-sm">
-              {canIngestInstitutional
-                ? "Consulta documentos en lenguaje natural con ranking por relevancia o ingesta archivos .pdf y .docx con clasificación automática."
-                : "Consulta documentos institucionales autorizados en lenguaje natural con ranking por relevancia bajo control de acceso RLS."}
+              Consulta documentos institucionales autorizados en lenguaje natural
+              con ranking por relevancia bajo control de acceso RLS.
             </p>
           </div>
 
-          {canIngestInstitutional ? (
-            <div className="inline-grid grid-cols-2 rounded-xl border border-ue-border bg-ue-crimson-soft/60 p-1">
-              <button
-                type="button"
-                onClick={() => setActiveTab("buscar")}
-                className={`flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition sm:text-sm ${
-                  activeTab === "buscar"
-                    ? "bg-ue-crimson text-white shadow-sm"
-                    : "text-foreground/75 hover:text-ue-crimson"
-                }`}
-              >
-                <Search className="h-4 w-4" />
-                Búsqueda Semántica
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab("ingestar")}
-                className={`flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition sm:text-sm ${
-                  activeTab === "ingestar"
-                    ? "bg-ue-crimson text-white shadow-sm"
-                    : "text-foreground/75 hover:text-ue-crimson"
-                }`}
-              >
-                <Upload className="h-4 w-4" />
-                Cargar Documento IA
-              </button>
-            </div>
-          ) : (
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-600/20 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
-                <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
-                {userRole === "secretaria"
-                  ? "RLS: Acceso Completo"
-                  : "Solo consulta (RLS: Público e Interno)"}
-              </span>
-            </div>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-600/20 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
+              <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
+              {userRole === "rector" || userRole === "secretaria"
+                ? "RLS: Acceso Completo"
+                : "Solo consulta (RLS: Público e Interno)"}
+            </span>
+          </div>
         </div>
 
         {/* ================================================================= */}
-        {/* TAB 1: BÚSQUEDA SEMÁNTICA EN LENGUAJE NATURAL                     */}
+        {/* BÚSQUEDA SEMÁNTICA EN LENGUAJE NATURAL                            */}
         {/* ================================================================= */}
-        {activeTab === "buscar" && (
-          <div className="mt-5 space-y-5">
+        <div className="mt-5 space-y-5">
             <form onSubmit={handleSearchSubmit} className="space-y-3">
               <div className="flex flex-col gap-2.5 sm:flex-row">
                 <div className="relative flex-1">
@@ -903,178 +709,6 @@ export function SemanticSearchWorkspace({
               </div>
             )}
           </div>
-        )}
-
-        {/* ================================================================= */}
-        {/* TAB 2: INGESTA Y CLASIFICACIÓN AUTOMÁTICA CON OPENAI              */}
-        {/* ================================================================= */}
-        {activeTab === "ingestar" && (
-          <div className="mt-5 space-y-5">
-            <form onSubmit={handleIngestSubmit} className="space-y-4">
-              <label className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-ue-crimson/35 bg-background px-6 py-8 text-center transition hover:border-ue-crimson hover:bg-ue-crimson-soft/30">
-                <Upload className="h-8 w-8 text-ue-crimson" />
-                <span className="mt-2 text-sm font-bold text-foreground">
-                  {uploadFile
-                    ? uploadFile.name
-                    : "Selecciona un documento institucional (.pdf o .docx)"}
-                </span>
-                <span className="mt-1 text-xs text-ue-gray">
-                  {uploadFile
-                    ? `${(uploadFile.size / 1024).toFixed(1)} KB listo para análisis PLN, clasificación y vectorización`
-                    : "Máximo 10 MB • Cálculo SHA-256 + Clasificación OpenAI + Embeddings 768D"}
-                </span>
-                <input
-                  type="file"
-                  accept=".pdf,.docx"
-                  onChange={handleUploadFileChange}
-                  className="hidden"
-                />
-              </label>
-
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                  <label
-                    htmlFor="doc-title"
-                    className="mb-1.5 block text-xs font-semibold text-foreground/80"
-                  >
-                    Título personalizado (opcional — la IA sugiere uno automático)
-                  </label>
-                  <input
-                    id="doc-title"
-                    type="text"
-                    value={customTitle}
-                    onChange={(e) => setCustomTitle(e.target.value)}
-                    placeholder="Dejar vacío para título automático por PLN"
-                    className="w-full rounded-xl border border-ue-border bg-background px-3.5 py-2.5 text-sm text-foreground outline-none focus:border-ue-crimson focus:bg-white"
-                  />
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="doc-access"
-                    className="mb-1.5 block text-xs font-semibold text-foreground/80"
-                  >
-                    Nivel de acceso (opcional — automático según tipo)
-                  </label>
-                  <select
-                    id="doc-access"
-                    value={accessLevelOverride}
-                    onChange={(e) => setAccessLevelOverride(e.target.value)}
-                    className="w-full rounded-xl border border-ue-border bg-background px-3.5 py-2.5 text-sm text-foreground outline-none focus:border-ue-crimson focus:bg-white"
-                  >
-                    <option value="">Automático según clasificación IA</option>
-                    <option value="publico">Público</option>
-                    <option value="interno">Interno</option>
-                    {canAssignConfidential && (
-                      <option value="confidencial">Confidencial</option>
-                    )}
-                  </select>
-                </div>
-              </div>
-
-              {ingestError && (
-                <div
-                  role="alert"
-                  className="flex items-start gap-2.5 rounded-xl border border-ue-crimson/25 bg-ue-crimson-soft px-4 py-3 text-sm text-ue-crimson-dark"
-                >
-                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-ue-crimson" />
-                  <span>{ingestError}</span>
-                </div>
-              )}
-
-              <div className="flex justify-end">
-                <button
-                  type="submit"
-                  disabled={!uploadFile || ingesting || !aiConfigured}
-                  className="inline-flex items-center gap-2 rounded-xl bg-ue-crimson px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-ue-crimson-dark disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  {ingesting ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      Clasificando y vectorizando con IA...
-                    </>
-                  ) : (
-                    <>
-                      <Sparkles className="h-4 w-4 text-ue-gold" />
-                      Ingestar y Clasificar con IA
-                    </>
-                  )}
-                </button>
-              </div>
-            </form>
-
-            {/* Reporte inmediato tras ingesta exitosa */}
-            {ingestResult && (
-              <div className="rounded-2xl border border-emerald-600/25 bg-emerald-50/50 p-5">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-600/15 pb-3">
-                  <div className="flex items-center gap-2 text-emerald-900">
-                    <CheckCircle2 className="h-5 w-5 text-emerald-600" />
-                    <h3 className="text-sm font-bold">
-                      Documento indexado y clasificado automáticamente
-                    </h3>
-                  </div>
-                  <span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-emerald-800 border border-emerald-600/20">
-                    {ingestResult.document.chunksIndexed}{" "}
-                    {ingestResult.document.chunksIndexed === 1
-                      ? "vector"
-                      : "vectores"}{" "}
-                    • {ingestResult.processingMs} ms
-                  </span>
-                </div>
-
-                <div className="mt-4 grid gap-3 sm:grid-cols-3 text-xs">
-                  <div className="rounded-xl bg-white p-3 border border-ue-border/70">
-                    <p className="text-ue-gray">Tipo documental IA</p>
-                    <p className="mt-1 text-sm font-bold text-ue-crimson">
-                      {ingestResult.document.documentTypeName}
-                    </p>
-                    <p className="mt-0.5 text-[11px] text-foreground/70">
-                      Confianza:{" "}
-                      <strong>
-                        {Math.round(ingestResult.document.confidence_score * 100)}%
-                      </strong>
-                    </p>
-                  </div>
-
-                  <div className="rounded-xl bg-white p-3 border border-ue-border/70">
-                    <p className="text-ue-gray">Metadatos PLN</p>
-                    <p className="mt-1 font-semibold text-foreground">
-                      {ingestResult.document.metadata.origin_department ||
-                        "Dependencia general"}
-                    </p>
-                    <p className="mt-0.5 text-[11px] text-foreground/70">
-                      Fecha:{" "}
-                      {ingestResult.document.metadata.emission_date || "N/D"} •
-                      Autor: {ingestResult.document.metadata.author || "N/D"}
-                    </p>
-                  </div>
-
-                  <div className="rounded-xl bg-white p-3 border border-ue-border/70">
-                    <p className="text-ue-gray">Integridad SHA-256</p>
-                    <p className="mt-1 truncate font-mono text-[11px] font-semibold text-foreground">
-                      {ingestResult.document.sha256_hash}
-                    </p>
-                    <p className="mt-0.5 text-[11px] text-emerald-700 font-medium">
-                      Guardado en bucket privado
-                    </p>
-                  </div>
-                </div>
-
-                {ingestResult.document.metadata.summary && (
-                  <p className="mt-3 text-xs leading-relaxed text-foreground/80">
-                    <strong>Resumen PLN:</strong>{" "}
-                    {ingestResult.document.metadata.summary}
-                  </p>
-                )}
-
-                <p className="mt-2 text-xs text-foreground/70">
-                  <strong>Justificación de clasificación:</strong>{" "}
-                  {ingestResult.document.classificationReason}
-                </p>
-              </div>
-            )}
-          </div>
-        )}
       </section>
 
       {/* Repositorio de Documentos Indexados Recientes */}
@@ -1112,8 +746,9 @@ export function SemanticSearchWorkspace({
               Todavía no hay documentos indexados
             </p>
             <p className="mt-1 text-xs text-ue-gray">
-              Usa la pestaña <strong>Cargar Documento IA</strong> para subir tu
-              primer PDF o DOCX y probar la clasificación y búsqueda semántica.
+              Sube archivos desde <strong>Ingreso y Digitalización</strong> o{" "}
+              <strong>Generación de Entregables</strong> para comenzar a
+              consultarlos aquí con IA.
             </p>
           </div>
         ) : (
