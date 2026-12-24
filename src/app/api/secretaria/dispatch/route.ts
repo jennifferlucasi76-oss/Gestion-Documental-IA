@@ -83,6 +83,15 @@ export async function POST(request: NextRequest) {
     typeof body.deceCaseId === "string" && body.deceCaseId.trim()
       ? body.deceCaseId.trim()
       : null;
+  const extraDocumentIds = Array.isArray(body.extraDocumentIds)
+    ? Array.from(
+        new Set(
+          body.extraDocumentIds
+            .map((v) => String(v ?? "").trim())
+            .filter((v) => v && v !== documentId)
+        )
+      ).slice(0, 6)
+    : [];
 
   if (!documentId || requesterName.length < 3 || requesterEntity.length < 2) {
     return NextResponse.json(
@@ -179,6 +188,49 @@ export async function POST(request: NextRequest) {
         ? "application/pdf"
         : "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
+    // Descargar y verificar SHA-256 de documentos de respaldo adicionales (libretas, reportes de materia, actas)
+    const extraAttachments: Array<{
+      title: string;
+      fileName: string;
+      fileBuffer: Buffer;
+      fileMimeType: string;
+      sha256Hash: string;
+    }> = [];
+
+    if (extraDocumentIds.length > 0) {
+      const { data: extraDocs } = await supabase
+        .from("documents")
+        .select("id, title, file_name, file_type, storage_path, sha256_hash")
+        .in("id", extraDocumentIds);
+
+      for (const ex of extraDocs ?? []) {
+        const { data: exBlob } = await admin.storage
+          .from("documentos")
+          .download(ex.storage_path);
+        if (!exBlob) continue;
+        const exBuf = Buffer.from(await exBlob.arrayBuffer());
+        const exHash = computeSha256(exBuf);
+        if (exHash !== ex.sha256_hash) {
+          return NextResponse.json(
+            {
+              error: `Alerta de seguridad: la verificación SHA-256 del documento adjunto "${ex.file_name}" no coincide. Envío bloqueado.`,
+            },
+            { status: 409 }
+          );
+        }
+        extraAttachments.push({
+          title: ex.title,
+          fileName: ex.file_name,
+          fileBuffer: exBuf,
+          fileMimeType:
+            ex.file_type === "pdf"
+              ? "application/pdf"
+              : "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          sha256Hash: ex.sha256_hash,
+        });
+      }
+    }
+
     try {
       await sendDispatchedDocumentEmail({
         to: recipientEmail,
@@ -193,6 +245,7 @@ export async function POST(request: NextRequest) {
         sha256Hash: doc.sha256_hash,
         dispatchedBy,
         notes,
+        extraAttachments,
       });
       emailSent = true;
     } catch (err) {

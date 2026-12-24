@@ -64,6 +64,17 @@ export type DeceCategory =
 export type DecePriority = "baja" | "media" | "alta";
 export type DeceCaseStatus = "abierto" | "en_seguimiento" | "cerrado";
 
+export interface DetectedStudentDocItem {
+  id: string;
+  title: string;
+  fileName: string;
+  categoryName: string;
+  emissionDate: string | null;
+  matchType: "estudiante" | "curso";
+  matchReason: string;
+  score: number;
+}
+
 export interface DeceFollowUpRecord {
   id: string;
   studentCode: string;
@@ -81,6 +92,12 @@ export interface DeceFollowUpRecord {
   createdByName: string;
   documentId: string | null;
   documentTitle: string | null;
+  /** Lista de documentos de respaldo vinculados inteligentemente (libretas, reportes de materia, actas) */
+  attachedDocuments?: Array<{
+    id: string;
+    title: string;
+    fileName: string;
+  }>;
   /** Flujo de notificación a Secretaría y PDF oficial generado automáticamente */
   notifySecretaria?: boolean;
   secretariaDispatchStatus?: "no_aplica" | "pendiente" | "notificado";

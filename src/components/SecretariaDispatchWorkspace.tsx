@@ -11,6 +11,7 @@ import {
   Link2,
   Loader2,
   Mail,
+  Paperclip,
   Search,
   Send,
   Sparkles,
@@ -70,6 +71,11 @@ export interface PendingDeceNotificationItem {
   reportDocumentId: string;
   reportFileName: string;
   linkedDocumentTitle: string | null;
+  attachedDocuments: Array<{
+    id: string;
+    title: string;
+    fileName: string;
+  }>;
   repName: string | null;
   repIdNumber: string | null;
   repEmail: string | null;
@@ -476,6 +482,7 @@ export function SecretariaDispatchWorkspace({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           documentId: item.reportDocumentId,
+          extraDocumentIds: (item.attachedDocuments ?? []).map((a) => a.id),
           deceCaseId: item.caseId,
           requestType: "externa",
           requesterName: item.repName,
@@ -501,7 +508,11 @@ export function SecretariaDispatchWorkspace({
           prev.filter((entry) => entry.caseId !== item.caseId)
         );
         setDispatchSuccess(
-          `Reporte DECE despachado (${payload.dispatch.code}) y enviado por correo con PDF oficial adjunto a ${item.repName} (${item.repEmail}).`
+          `Reporte DECE despachado (${payload.dispatch.code}) y enviado por correo con PDF oficial${
+            item.attachedDocuments.length > 0
+              ? ` + ${item.attachedDocuments.length} respaldo(s) adjunto(s)`
+              : " adjunto"
+          } a ${item.repName} (${item.repEmail}).`
         );
       }
     } catch {
@@ -638,6 +649,28 @@ export function SecretariaDispatchWorkspace({
                       <p className="rounded-xl bg-background/70 p-2.5 text-xs leading-relaxed text-foreground/85">
                         {item.summary}
                       </p>
+
+                      {item.attachedDocuments.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-ue-crimson">
+                            <Paperclip className="h-3 w-3" />
+                            Respaldos adjuntos ({item.attachedDocuments.length}):
+                          </span>
+                          {item.attachedDocuments.map((att) => (
+                            <button
+                              key={att.id}
+                              type="button"
+                              onClick={() => setPreviewDocId(att.id)}
+                              className="inline-flex items-center gap-1 rounded-full border border-ue-crimson/25 bg-ue-crimson-soft/45 px-2.5 py-0.5 text-[11px] font-semibold text-ue-crimson-deep hover:bg-ue-crimson hover:text-white"
+                            >
+                              <Eye className="h-3 w-3" />
+                              <span className="max-w-[220px] truncate">
+                                {att.title}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
 
                       {item.repName ? (
                         <p className="flex flex-wrap items-center gap-1.5 text-xs text-emerald-800">

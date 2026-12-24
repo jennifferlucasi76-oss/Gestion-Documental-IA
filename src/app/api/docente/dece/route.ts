@@ -123,6 +123,38 @@ export async function POST(request: NextRequest) {
     typeof body.documentTitle === "string" && body.documentTitle.trim()
       ? body.documentTitle.trim().slice(0, 140)
       : null;
+  const rawAttached = Array.isArray(body.attachedDocuments)
+    ? body.attachedDocuments
+    : [];
+  const attachedDocuments: Array<{
+    id: string;
+    title: string;
+    fileName: string;
+  }> = [];
+  const seenAtt = new Set<string>();
+  for (const item of rawAttached) {
+    if (!item || typeof item !== "object") continue;
+    const obj = item as Record<string, unknown>;
+    const aid = String(obj.id ?? "").trim();
+    const atitle = String(obj.title ?? "").trim().slice(0, 140);
+    const afn = String(obj.fileName ?? "documento.pdf").trim().slice(0, 140);
+    if (aid && atitle && !seenAtt.has(aid) && attachedDocuments.length < 6) {
+      seenAtt.add(aid);
+      attachedDocuments.push({ id: aid, title: atitle, fileName: afn });
+    }
+  }
+  if (documentId && documentTitle && !seenAtt.has(documentId)) {
+    attachedDocuments.unshift({
+      id: documentId,
+      title: documentTitle,
+      fileName: "respaldo.pdf",
+    });
+  }
+  const primaryDocId = attachedDocuments[0]?.id ?? documentId;
+  const primaryDocTitle =
+    attachedDocuments.length > 0
+      ? attachedDocuments.map((a) => a.title).join("; ").slice(0, 220)
+      : documentTitle;
   const notifySecretaria = body.notifySecretaria !== false;
 
   if (studentName.length < 3 || gradeCourse.length < 2 || summary.length < 10) {
@@ -181,7 +213,7 @@ export async function POST(request: NextRequest) {
       priorityLabel: PRIORITY_LABELS[priority],
       summary,
       recommendations: resolvedRecommendations,
-      linkedDocumentTitle: documentTitle,
+      linkedDocumentTitle: primaryDocTitle,
     });
 
     const sha256Hash = computeSha256(pdfBuffer);
@@ -218,7 +250,9 @@ export async function POST(request: NextRequest) {
         `Prioridad: ${PRIORITY_LABELS[priority]}`,
         `Observación docente: ${summary}`,
         `Acciones pedagógicas y recomendaciones: ${resolvedRecommendations}`,
-        documentTitle ? `Documento de respaldo vinculado: ${documentTitle}` : "",
+        primaryDocTitle
+          ? `Documentos de respaldo vinculados: ${primaryDocTitle}`
+          : "",
       ]
         .filter(Boolean)
         .join("\n");
@@ -304,8 +338,9 @@ export async function POST(request: NextRequest) {
     assignedDocenteName: docenteName,
     createdById: user.id,
     createdByName: docenteName,
-    documentId,
-    documentTitle,
+    documentId: primaryDocId,
+    documentTitle: primaryDocTitle,
+    attachedDocuments,
     notifySecretaria,
     secretariaDispatchStatus: notifySecretaria ? "pendiente" : "no_aplica",
     secretariaDispatchedAt: null,

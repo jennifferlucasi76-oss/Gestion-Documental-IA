@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   AlertTriangle,
   Bell,
@@ -13,10 +13,12 @@ import {
   HeartHandshake,
   Loader2,
   Lock,
+  Paperclip,
   PlusCircle,
   Search,
   Send,
   ShieldCheck,
+  Sparkles,
   X,
 } from "lucide-react";
 import { DocumentPreviewModal } from "@/components/DocumentPreviewModal";
@@ -25,6 +27,7 @@ import type {
   DeceCategory,
   DeceFollowUpRecord,
   DecePriority,
+  DetectedStudentDocItem,
 } from "@/lib/academic-store";
 
 export interface DeceLinkedDoc {
@@ -171,10 +174,78 @@ export function DocenteStudentFollowUpWorkspace({
   const [summary, setSummary] = useState("");
   const [recommendations, setRecommendations] = useState("");
   const [linkedDocId, setLinkedDocId] = useState("");
+  const [detectedDocs, setDetectedDocs] = useState<DetectedStudentDocItem[]>(
+    []
+  );
+  const [loadingDetectedDocs, setLoadingDetectedDocs] = useState(false);
+  const [selectedAttachedIds, setSelectedAttachedIds] = useState<Set<string>>(
+    new Set()
+  );
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [formSuccess, setFormSuccess] = useState<string | null>(null);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+
+  const hasStudentQuery =
+    showForm && (studentName.trim().length >= 3 || Boolean(studentIdNumber));
+
+  // Detectar inteligentemente documentos vinculados al estudiante seleccionado
+  useEffect(() => {
+    const cleanName = studentName.trim();
+    if (!hasStudentQuery) {
+      return;
+    }
+
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      setLoadingDetectedDocs(true);
+      try {
+        const qs = new URLSearchParams();
+        if (cleanName) qs.set("studentName", cleanName);
+        if (studentIdNumber) qs.set("studentIdNumber", studentIdNumber);
+        if (gradeCourse) qs.set("gradeCourse", gradeCourse);
+
+        const res = await fetch(
+          `/api/docente/dece/student-docs?${qs.toString()}`,
+          { cache: "no-store" }
+        );
+        if (!res.ok || cancelled) return;
+        const data = (await res.json()) as {
+          matches?: DetectedStudentDocItem[];
+        };
+        if (!cancelled) {
+          const list = data.matches ?? [];
+          setDetectedDocs(list);
+          // Pre-seleccionar automáticamente los documentos con coincidencia directa por estudiante/cédula (máx. 3)
+          const directIds = list
+            .filter((d) => d.matchType === "estudiante")
+            .slice(0, 3)
+            .map((d) => d.id);
+          setSelectedAttachedIds(new Set(directIds));
+        }
+      } catch {
+        // Silencioso si hay error de red temporal
+      } finally {
+        if (!cancelled) setLoadingDetectedDocs(false);
+      }
+    }, 260);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [hasStudentQuery, studentName, studentIdNumber, gradeCourse]);
+
+  const visibleDetectedDocs = hasStudentQuery ? detectedDocs : [];
+
+  function toggleAttachedDoc(docId: string) {
+    setSelectedAttachedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(docId)) next.delete(docId);
+      else if (next.size < 6) next.add(docId);
+      return next;
+    });
+  }
 
   async function handleCreateCase(e: FormEvent) {
     e.preventDefault();
@@ -183,6 +254,20 @@ export function DocenteStudentFollowUpWorkspace({
     setFormSuccess(null);
 
     const linkedDoc = availableDocsForLink.find((d) => d.id === linkedDocId);
+    const attachedList: Array<{ id: string; title: string; fileName: string }> =
+      [];
+    for (const d of visibleDetectedDocs) {
+      if (selectedAttachedIds.has(d.id)) {
+        attachedList.push({ id: d.id, title: d.title, fileName: d.fileName });
+      }
+    }
+    if (linkedDoc && !attachedList.some((a) => a.id === linkedDoc.id)) {
+      attachedList.push({
+        id: linkedDoc.id,
+        title: linkedDoc.title,
+        fileName: "respaldo.pdf",
+      });
+    }
 
     try {
       const res = await fetch("/api/docente/dece", {
@@ -197,8 +282,9 @@ export function DocenteStudentFollowUpWorkspace({
           priority,
           summary,
           recommendations,
-          documentId: linkedDoc?.id ?? null,
-          documentTitle: linkedDoc?.title ?? null,
+          documentId: attachedList[0]?.id ?? linkedDoc?.id ?? null,
+          documentTitle: attachedList[0]?.title ?? linkedDoc?.title ?? null,
+          attachedDocuments: attachedList,
           notifySecretaria,
         }),
       });
@@ -220,10 +306,17 @@ export function DocenteStudentFollowUpWorkspace({
         setSummary("");
         setRecommendations("");
         setLinkedDocId("");
+        setDetectedDocs([]);
+        setSelectedAttachedIds(new Set());
         setNotifySecretaria(true);
+        const attCount = payload.deceCase.attachedDocuments?.length ?? 0;
         setFormSuccess(
           payload.deceCase.notifySecretaria
-            ? `Ficha ${payload.deceCase.studentCode} registrada con PDF oficial SHA-256 y notificada a Secretaría General para despacho al representante legal.`
+            ? `Ficha ${payload.deceCase.studentCode} registrada con PDF oficial SHA-256${
+                attCount > 0
+                  ? ` + ${attCount} documento(s) de respaldo vinculados`
+                  : ""
+              } y notificada a Secretaría General para despacho al representante legal.`
             : `Ficha de seguimiento ${payload.deceCase.studentCode} registrada y auditada de forma segura.`
         );
         setShowForm(false);
@@ -436,6 +529,8 @@ export function DocenteStudentFollowUpWorkspace({
                         setStudentName("");
                         setStudentIdNumber("");
                         setStudentCode("");
+                        setDetectedDocs([]);
+                        setSelectedAttachedIds(new Set());
                       }}
                       className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-ue-gray hover:text-ue-crimson"
                       aria-label="Limpiar estudiante"
@@ -519,7 +614,10 @@ export function DocenteStudentFollowUpWorkspace({
                         );
                         if (!stillMatches) {
                           setStudentName("");
+                          setStudentIdNumber("");
                           setStudentCode("");
+                          setDetectedDocs([]);
+                          setSelectedAttachedIds(new Set());
                         }
                       }
                     }}
@@ -582,14 +680,14 @@ export function DocenteStudentFollowUpWorkspace({
 
               <div>
                 <label className="block text-xs font-semibold text-foreground/75">
-                  Vincular Documento de Respaldo (opcional)
+                  Vincular otro documento manual (opcional)
                 </label>
                 <select
                   value={linkedDocId}
                   onChange={(e) => setLinkedDocId(e.target.value)}
                   className="mt-1 w-full rounded-xl border border-ue-border bg-background px-3 py-2 text-xs text-foreground outline-none focus:border-ue-crimson"
                 >
-                  <option value="">— Sin documento vinculado —</option>
+                  <option value="">— Ninguno adicional —</option>
                   {availableDocsForLink.map((doc) => (
                     <option key={doc.id} value={doc.id}>
                       {doc.title}
@@ -598,6 +696,93 @@ export function DocenteStudentFollowUpWorkspace({
                 </select>
               </div>
             </div>
+
+            {/* Detección Inteligente de Documentos Vinculados al Estudiante */}
+            {(loadingDetectedDocs || visibleDetectedDocs.length > 0) && (
+              <div className="rounded-2xl border border-ue-crimson/25 bg-[#FFF9F9] p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="flex items-center gap-1.5 text-xs font-bold text-ue-crimson-deep">
+                    <Sparkles className="h-3.5 w-3.5 text-ue-crimson" />
+                    Documentos detectados vinculados a{" "}
+                    <span className="underline">
+                      {studentName || "este estudiante"}
+                    </span>
+                    {!loadingDetectedDocs && ` (${visibleDetectedDocs.length})`}
+                  </p>
+                  {selectedAttachedIds.size > 0 && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-ue-crimson px-2.5 py-0.5 text-[10px] font-bold text-ue-gold">
+                      <Paperclip className="h-3 w-3" />
+                      {selectedAttachedIds.size} seleccionado(s) para adjuntar
+                    </span>
+                  )}
+                </div>
+                <p className="mt-0.5 text-[11px] text-foreground/65">
+                  Marca las libretas, reportes de calificaciones, asistencia o
+                  actas que deseas adjuntar automáticamente al reporte para
+                  Secretaría y el representante.
+                </p>
+
+                {loadingDetectedDocs ? (
+                  <div className="mt-3 flex items-center gap-2 text-xs text-ue-gray">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-ue-crimson" />
+                    Analizando repositorio de documentos vinculados al
+                    estudiante...
+                  </div>
+                ) : (
+                  <div className="mt-3 max-h-48 space-y-2 overflow-y-auto pr-1">
+                    {visibleDetectedDocs.map((doc) => {
+                      const checked = selectedAttachedIds.has(doc.id);
+                      return (
+                        <div
+                          key={doc.id}
+                          className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs transition ${
+                            checked
+                              ? "border-ue-crimson bg-white shadow-2xs"
+                              : "border-ue-border bg-white/75 hover:border-ue-crimson/40"
+                          }`}
+                        >
+                          <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleAttachedDoc(doc.id)}
+                              className="mt-0.5 h-4 w-4 rounded border-ue-crimson/40 accent-ue-crimson"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate font-bold text-foreground">
+                                {doc.title}
+                              </p>
+                              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px]">
+                                <span
+                                  className={`rounded-full border px-2 py-0.5 font-semibold ${
+                                    doc.matchType === "estudiante"
+                                      ? "border-emerald-600/25 bg-emerald-50 text-emerald-700"
+                                      : "border-amber-500/30 bg-amber-50 text-amber-800"
+                                  }`}
+                                >
+                                  ✓ {doc.matchReason}
+                                </span>
+                                <span className="font-mono text-ue-gray">
+                                  {doc.fileName}
+                                </span>
+                              </div>
+                            </div>
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => setPreviewDocId(doc.id)}
+                            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-ue-crimson/30 bg-ue-crimson-soft/60 px-2.5 py-1 text-[11px] font-bold text-ue-crimson hover:bg-ue-crimson hover:text-white"
+                          >
+                            <Eye className="h-3 w-3" />
+                            Vista previa
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
 
             <div>
               <label className="block text-xs font-semibold text-foreground/75">
@@ -785,6 +970,28 @@ export function DocenteStudentFollowUpWorkspace({
                       <strong>Orientación / Acciones:</strong>{" "}
                       {c.recommendations}
                     </p>
+
+                    {c.attachedDocuments && c.attachedDocuments.length > 0 && (
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-ue-gray">
+                          <Paperclip className="h-3 w-3 text-ue-crimson" />
+                          Respaldos ({c.attachedDocuments.length}):
+                        </span>
+                        {c.attachedDocuments.map((att) => (
+                          <button
+                            key={att.id}
+                            type="button"
+                            onClick={() => setPreviewDocId(att.id)}
+                            className="inline-flex items-center gap-1 rounded-full border border-ue-border bg-white px-2 py-0.5 text-[10px] font-semibold text-foreground/85 hover:border-ue-crimson hover:text-ue-crimson"
+                          >
+                            <Eye className="h-2.5 w-2.5 text-ue-crimson" />
+                            <span className="max-w-[180px] truncate">
+                              {att.title}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
 
                     <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-ue-gray">
                       <span className="inline-flex items-center gap-1">

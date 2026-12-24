@@ -193,6 +193,13 @@ export async function sendDispatchedDocumentEmail(params: {
   sha256Hash: string;
   dispatchedBy: string;
   notes?: string;
+  extraAttachments?: Array<{
+    title: string;
+    fileName: string;
+    fileBuffer: Buffer;
+    fileMimeType: string;
+    sha256Hash: string;
+  }>;
 }): Promise<void> {
   const smtpPass = process.env.SMTP_PASS?.trim();
   const smtpUser = process.env.SMTP_USER?.trim() || DEFAULT_FROM_EMAIL;
@@ -253,8 +260,26 @@ export async function sendDispatchedDocumentEmail(params: {
     contentType: params.fileMimeType,
   });
 
+  const extraList = params.extraAttachments ?? [];
+  for (const extra of extraList) {
+    attachments.push({
+      filename: extra.fileName,
+      content: extra.fileBuffer,
+      contentType: extra.fileMimeType,
+    });
+  }
+
   const safe = (v: string) => v.replace(/[<>&"]/g, "");
   const shortHash = `${params.sha256Hash.slice(0, 16)}...${params.sha256Hash.slice(-12)}`;
+  const extraHtmlBlock =
+    extraList.length > 0
+      ? `<br /><strong>Documentos de respaldo adjuntos (${extraList.length}):</strong><ul style="margin:6px 0 4px 18px;padding:0;color:#2E2527;">${extraList
+          .map(
+            (ex) =>
+              `<li style="margin:2px 0;">${safe(ex.title)} <span style="color:#6B6163;font-family:monospace;font-size:11px;">(${safe(ex.fileName)})</span></li>`
+          )
+          .join("")}</ul>`
+      : "";
 
   const html = `<!DOCTYPE html>
 <html lang="es">
@@ -310,6 +335,7 @@ export async function sendDispatchedDocumentEmail(params: {
                       <strong>Código de despacho:</strong> ${safe(params.dispatchCode)}<br />
                       <strong>Atendido por:</strong> ${safe(params.dispatchedBy)}<br />
                       <strong>Integridad SHA-256 verificada:</strong> <code style="font-family:monospace;color:#981018;">${shortHash}</code>
+                      ${extraHtmlBlock}
                       ${
                         params.notes
                           ? `<br /><strong>Observaciones:</strong> ${safe(params.notes)}`

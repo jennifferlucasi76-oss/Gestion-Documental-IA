@@ -149,6 +149,18 @@ async function DespachoContent() {
           reportFileName:
             c.reportFileName ?? c.documentTitle ?? "Reporte_DECE.pdf",
           linkedDocumentTitle: c.documentTitle,
+          attachedDocuments:
+            c.attachedDocuments && c.attachedDocuments.length > 0
+              ? c.attachedDocuments
+              : c.documentId && c.documentId !== c.reportDocumentId
+                ? [
+                    {
+                      id: c.documentId,
+                      title: c.documentTitle || "Documento de respaldo",
+                      fileName: "respaldo.pdf",
+                    },
+                  ]
+                : [],
           repName: matchStudent?.repName ?? null,
           repIdNumber: matchStudent?.repIdNumber ?? null,
           repEmail: matchStudent?.repEmail ?? null,
