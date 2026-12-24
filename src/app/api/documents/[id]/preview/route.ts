@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import mammoth from "mammoth";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 export async function GET(
   _request: NextRequest,
@@ -18,10 +19,7 @@ export async function GET(
   }
 
   // Consulta protegida por RLS: si el rol no tiene permiso sobre el nivel de acceso, retorna null
-  const { data: doc, error } = await supabase
-    .from("documents")
-    .select(
-      `
+  const selectQuery = `
       id,
       title,
       file_name,
@@ -31,6 +29,7 @@ export async function GET(
       sha256_hash,
       confidence_score,
       access_level,
+      uploaded_by,
       extracted_text,
       created_at,
       document_types ( name ),
@@ -42,29 +41,54 @@ export async function GET(
         keywords,
         summary
       )
-    `
-    )
+    `;
+
+  const { data: rlsDoc } = await supabase
+    .from("documents")
+    .select(selectQuery)
     .eq("id", id)
     .maybeSingle();
 
-  if (error || !doc) {
+  let doc = rlsDoc;
+  let usedAuthorFallback = false;
+
+  // Permitir al autor exacto previsualizar su propio reporte DECE confidencial (sin exponerlo a otros docentes)
+  if (!doc) {
+    const admin = createAdminClient();
+    const { data: ownDoc } = await admin
+      .from("documents")
+      .select(selectQuery)
+      .eq("id", id)
+      .eq("uploaded_by", user.id)
+      .maybeSingle();
+    if (ownDoc) {
+      doc = ownDoc;
+      usedAuthorFallback = true;
+    }
+  }
+
+  if (!doc) {
     return NextResponse.json(
       { error: "Documento no encontrado o fuera de tu nivel de acceso RLS." },
       { status: 404 }
     );
   }
 
+  const storageClient = usedAuthorFallback
+    ? createAdminClient().storage
+    : supabase.storage;
+
   let signedPdfUrl: string | null = null;
   let docxHtml: string | null = null;
 
   if (doc.file_type === "pdf") {
-    const { data: signed } = await supabase.storage
+    const { data: signed } = await storageClient
       .from("documentos")
       .createSignedUrl(doc.storage_path, 600);
     signedPdfUrl = signed?.signedUrl ?? null;
   } else if (doc.file_type === "docx") {
     try {
-      const { data: blob } = await supabase.storage
+      const { data: blob } = await storageClient
         .from("documentos")
         .download(doc.storage_path);
       if (blob) {

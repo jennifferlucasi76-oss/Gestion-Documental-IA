@@ -67,6 +67,7 @@ export type DeceCaseStatus = "abierto" | "en_seguimiento" | "cerrado";
 export interface DeceFollowUpRecord {
   id: string;
   studentCode: string;
+  studentIdNumber?: string | null;
   studentName: string;
   gradeCourse: string;
   category: DeceCategory;
@@ -80,6 +81,14 @@ export interface DeceFollowUpRecord {
   createdByName: string;
   documentId: string | null;
   documentTitle: string | null;
+  /** Flujo de notificación a Secretaría y PDF oficial generado automáticamente */
+  notifySecretaria?: boolean;
+  secretariaDispatchStatus?: "no_aplica" | "pendiente" | "notificado";
+  secretariaDispatchedAt?: string | null;
+  secretariaDispatchedBy?: string | null;
+  secretariaDispatchCode?: string | null;
+  reportDocumentId?: string | null;
+  reportFileName?: string | null;
   createdAt: string;
   updatedAt: string;
 }

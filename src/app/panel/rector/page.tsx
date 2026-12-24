@@ -1,12 +1,21 @@
 import { Suspense } from "react";
 import { requireRoleAccess } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
+import {
+  DECE_CATEGORY_LABELS,
+  readAcademicStore,
+} from "@/lib/academic-store";
+import {
+  formatAuditDetail,
+  resolveAuditEventMeta,
+} from "@/lib/audit-format";
 import { RoleDashboardShell } from "@/components/RoleDashboardShell";
 import { DashboardSkeleton } from "@/components/DashboardSkeleton";
 import {
   RectorExecutiveDashboard,
   type AuditEventItem,
   type DocumentTypeSummary,
+  type RectorDeceAlertItem,
   type RectorDashboardData,
   type RoleDistributionItem,
 } from "@/components/RectorExecutiveDashboard";
@@ -18,58 +27,6 @@ function formatBytes(bytes: number): string {
     return `${(bytes / 1024).toFixed(1)} KB`;
   }
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-}
-
-function formatAuditDetail(
-  action: string,
-  details: Record<string, unknown> | null
-): string {
-  if (!details) return "Operación registrada";
-  if (action === "LOGIN") {
-    return `Acceso verificado (C.I. ${String(details.identification ?? "—")})`;
-  }
-  if (action === "CREATE_USER") {
-    return `Alta individual • C.I. ${String(details.identification ?? "—")} (${String(details.role ?? "—")})`;
-  }
-  if (action === "BULK_IMPORT_USERS") {
-    const created = Number(details.created_count ?? 0);
-    const skipped = Number(details.skipped_existing_count ?? 0);
-    return `${String(details.file_name ?? "Excel")} • ${created} creados${skipped > 0 ? `, ${skipped} omitidos` : ""}`;
-  }
-  if (action === "CHANGE_PASSWORD") {
-    return "Actualizó contraseña inicial a clave segura";
-  }
-  if (action === "DELETE_USER") {
-    return "Cuenta institucional eliminada por administración";
-  }
-  if (action === "UPLOAD") {
-    return `Ingesta IA • ${String(details.file_name ?? "documento")} → ${String(details.document_type ?? "Clasificado")}`;
-  }
-  if (action === "SEARCH") {
-    return `Consulta: "${String(details.query ?? "").slice(0, 48)}" (${Number(details.results_count ?? 0)} resultados • ${Number(details.latency_ms ?? 0)} ms)`;
-  }
-  if (action === "DOWNLOAD") {
-    return `Descarga de ${String(details.file_name ?? "documento")}`;
-  }
-  if (action === "VERIFY_HASH") {
-    return details.verified
-      ? `Integridad SHA-256 verificada (${String(details.file_name ?? "archivo")})`
-      : `Alerta: discrepancia SHA-256 en ${String(details.file_name ?? "archivo")}`;
-  }
-  if (action === "DELETE_DOCUMENT") {
-    return `Eliminado del repositorio: ${String(details.file_name ?? details.title ?? "documento")}`;
-  }
-  if (action === "UPDATE_TAXONOMY") {
-    const op = String(details.operation ?? "");
-    const verb =
-      op === "create"
-        ? "Nueva categoría"
-        : op === "delete"
-        ? "Categoría eliminada"
-        : "Categoría actualizada";
-    return `${verb}: ${String(details.category_name ?? "—")}`;
-  }
-  return "Evento registrado en bitácora";
 }
 
 function formatDateTime(iso: string): string {
@@ -90,23 +47,25 @@ async function RectorContent() {
   const profile = await requireRoleAccess("rector");
   const supabase = await createClient();
 
-  const [profilesRes, typesRes, docsRes, auditRes] = await Promise.all([
-    supabase
-      .from("profiles")
-      .select("id, full_name, identification, role, must_change_password"),
-    supabase
-      .from("document_types")
-      .select("id, name, default_access_level")
-      .order("name"),
-    supabase
-      .from("documents")
-      .select("id, document_type_id, file_size_bytes, confidence_score"),
-    supabase
-      .from("audit_logs")
-      .select("id, user_id, action, details, created_at")
-      .order("created_at", { ascending: false })
-      .limit(25),
-  ]);
+  const [profilesRes, typesRes, docsRes, auditRes, academicStore] =
+    await Promise.all([
+      supabase
+        .from("profiles")
+        .select("id, full_name, identification, role, must_change_password"),
+      supabase
+        .from("document_types")
+        .select("id, name, default_access_level")
+        .order("name"),
+      supabase
+        .from("documents")
+        .select("id, document_type_id, file_size_bytes, confidence_score"),
+      supabase
+        .from("audit_logs")
+        .select("id, user_id, action, details, created_at")
+        .order("created_at", { ascending: false })
+        .limit(25),
+      readAcademicStore(),
+    ]);
 
   const allProfiles = profilesRes.data ?? [];
   const profiles = SHOW_COORDINADOR_ROLE
@@ -215,18 +174,37 @@ async function RectorContent() {
 
   const recentAuditEvents: AuditEventItem[] = auditLogs.map((log) => {
     const actor = log.user_id ? profileById.get(log.user_id) : undefined;
+    const rawDetails = (log.details as Record<string, unknown> | null) ?? null;
+    const eventMeta = resolveAuditEventMeta(log.action, rawDetails);
     return {
       id: log.id,
-      action: log.action,
+      action: eventMeta.code,
+      actionLabel: eventMeta.label,
+      actionBadgeClass: eventMeta.badgeClass,
       actorName: actor?.full_name ?? "Sistema",
       actorId: actor?.identification ?? "—",
-      detail: formatAuditDetail(
-        log.action,
-        (log.details as Record<string, unknown> | null) ?? null
-      ),
+      detail: formatAuditDetail(log.action, rawDetails),
       createdAt: formatDateTime(log.created_at),
     };
   });
+
+  const deceAlerts: RectorDeceAlertItem[] = academicStore.deceCases
+    .filter((c) => c.notifySecretaria || c.priority === "alta")
+    .slice(0, 6)
+    .map((c) => ({
+      id: c.id,
+      studentCode: c.studentCode,
+      studentName: c.studentName,
+      gradeCourse: c.gradeCourse,
+      docenteName: c.assignedDocenteName || c.createdByName,
+      categoryLabel: DECE_CATEGORY_LABELS[c.category] ?? c.category,
+      priority: c.priority,
+      summary: c.summary,
+      dispatchStatus: c.secretariaDispatchStatus ?? "no_aplica",
+      dispatchCode: c.secretariaDispatchCode ?? null,
+      reportDocumentId: c.reportDocumentId ?? c.documentId ?? null,
+      createdAt: formatDateTime(c.createdAt),
+    }));
 
   const dateLabel = new Intl.DateTimeFormat("es-EC", {
     timeZone: "America/Guayaquil",
@@ -253,6 +231,7 @@ async function RectorContent() {
     lowConfidenceCount,
     documentTypes,
     recentAuditEvents,
+    deceAlerts,
   };
 
   return (

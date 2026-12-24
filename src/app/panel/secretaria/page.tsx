@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import Link from "next/link";
 import {
   ArrowUpRight,
+  Bell,
   CheckCircle2,
   Clock,
   Search,
@@ -11,6 +12,7 @@ import {
 } from "lucide-react";
 import { requireRoleAccess } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
+import { readAcademicStore } from "@/lib/academic-store";
 import { readSecretariaStore } from "@/lib/secretaria-store";
 import { RoleDashboardShell } from "@/components/RoleDashboardShell";
 import { DashboardSkeleton } from "@/components/DashboardSkeleton";
@@ -32,14 +34,19 @@ async function SecretariaContent() {
   const profile = await requireRoleAccess("secretaria");
   const supabase = await createClient();
 
-  const [store, docsRes] = await Promise.all([
+  const [store, academicStore, docsRes] = await Promise.all([
     readSecretariaStore(),
+    readAcademicStore(),
     supabase
       .from("documents")
       .select("id, title, access_level, confidence_score, created_at, document_types(name)")
       .order("created_at", { ascending: false })
       .limit(100),
   ]);
+
+  const pendingDeceReports = academicStore.deceCases.filter(
+    (c) => c.notifySecretaria && c.secretariaDispatchStatus === "pendiente"
+  );
 
   const docs = docsRes.data ?? [];
   const totalDocs = docs.length;
@@ -112,6 +119,42 @@ async function SecretariaContent() {
             </div>
           </div>
         </section>
+
+        {/* Alerta de Notificaciones de Reportes Docentes (DECE) Pendientes */}
+        {pendingDeceReports.length > 0 && (
+          <section className="flex flex-col justify-between gap-3 rounded-2xl border-2 border-ue-crimson/30 bg-gradient-to-r from-[#FFF4F5] to-[#FFFDF4] p-4 shadow-xs sm:flex-row sm:items-center">
+            <div className="flex items-start gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-ue-crimson text-ue-gold">
+                <Bell className="h-5 w-5" />
+              </span>
+              <div>
+                <p className="text-sm font-bold text-ue-crimson-deep">
+                  Tienes {pendingDeceReports.length} reporte(s) estudiantil(es)
+                  DECE enviado(s) por docentes pendiente(s) de despacho
+                </p>
+                <p className="mt-0.5 text-xs text-foreground/75">
+                  {pendingDeceReports
+                    .slice(0, 2)
+                    .map(
+                      (r) =>
+                        `${r.assignedDocenteName} → ${r.studentName} (${r.gradeCourse})`
+                    )
+                    .join("  •  ")}
+                  {pendingDeceReports.length > 2
+                    ? ` y ${pendingDeceReports.length - 2} más`
+                    : ""}
+                </p>
+              </div>
+            </div>
+            <Link
+              href="/panel/secretaria/despacho"
+              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-ue-crimson px-4 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-ue-crimson-dark"
+            >
+              Revisar y Enviar al Representante
+              <ArrowUpRight className="h-3.5 w-3.5 text-ue-gold" />
+            </Link>
+          </section>
+        )}
 
         {/* 4 KPIs en Vivo */}
         <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">

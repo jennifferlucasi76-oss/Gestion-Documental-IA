@@ -336,7 +336,16 @@ export function formatAuditDetail(
           String(details.status ?? "");
 
         if (op === "CREATE_CASE") {
-          return `Registró nueva ficha de seguimiento DECE (Exp. ${code} • Motivo: ${cat}${prio ? ` • Prioridad: ${prio}` : ""})`;
+          const stName = details.student_name
+            ? ` • Estudiante: ${String(details.student_name)}`
+            : "";
+          const course = details.grade_course
+            ? ` (${String(details.grade_course)})`
+            : "";
+          const notifyTag = details.notify_secretaria
+            ? " • PDF oficial generado y notificado a Secretaría"
+            : "";
+          return `Registró ficha DECE (Exp. ${code}${stName}${course} • Motivo: ${cat}${prio ? ` • Prioridad: ${prio}` : ""})${notifyTag}`;
         }
         if (op === "UPDATE_CASE" || status) {
           return `Actualizó ficha de seguimiento DECE (Exp. ${code}${status ? ` • Nuevo estado: ${status}` : ""})`;

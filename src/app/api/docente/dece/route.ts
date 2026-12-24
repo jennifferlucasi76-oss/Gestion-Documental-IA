@@ -1,7 +1,16 @@
 import crypto from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { computeSha256 } from "@/lib/security";
 import {
+  generateEmbeddings,
+  isAiConfigured,
+  toPgVectorLiteral,
+} from "@/lib/ai";
+import { generateDeceReportPdf } from "@/lib/dece-report-pdf";
+import {
+  DECE_CATEGORY_LABELS,
   readAcademicStore,
   writeAcademicStore,
   type DeceCaseStatus,
@@ -9,6 +18,12 @@ import {
   type DeceFollowUpRecord,
   type DecePriority,
 } from "@/lib/academic-store";
+
+const PRIORITY_LABELS: Record<DecePriority, string> = {
+  baja: "Baja",
+  media: "Media",
+  alta: "Alta (Atención prioritaria)",
+};
 
 function isDeceCategory(val: string): val is DeceCategory {
   return (
@@ -25,6 +40,15 @@ function isDecePriority(val: string): val is DecePriority {
 
 function isDeceStatus(val: string): val is DeceCaseStatus {
   return val === "abierto" || val === "en_seguimiento" || val === "cerrado";
+}
+
+function slugifyFilePart(text: string): string {
+  return text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-zA-Z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 48);
 }
 
 export async function GET() {
@@ -67,7 +91,7 @@ export async function POST(request: NextRequest) {
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("full_name, role")
+    .select("full_name, identification, role")
     .eq("id", user.id)
     .maybeSingle();
 
@@ -79,6 +103,10 @@ export async function POST(request: NextRequest) {
   }
 
   const studentName = String(body.studentName ?? "").trim().slice(0, 120);
+  const studentIdNumber =
+    typeof body.studentIdNumber === "string" && body.studentIdNumber.trim()
+      ? body.studentIdNumber.trim().replace(/[^0-9]/g, "").slice(0, 15)
+      : null;
   const studentCode =
     String(body.studentCode ?? "").trim().slice(0, 30) ||
     `EST-${Math.floor(1000 + Math.random() * 9000)}`;
@@ -95,6 +123,7 @@ export async function POST(request: NextRequest) {
     typeof body.documentTitle === "string" && body.documentTitle.trim()
       ? body.documentTitle.trim().slice(0, 140)
       : null;
+  const notifySecretaria = body.notifySecretaria !== false;
 
   if (studentName.length < 3 || gradeCourse.length < 2 || summary.length < 10) {
     return NextResponse.json(
@@ -113,25 +142,177 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const nowIso = new Date().toISOString();
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const year = now.getUTCFullYear();
+  const emissionDateIso = nowIso.slice(0, 10);
+  const emissionDateLabel = new Intl.DateTimeFormat("es-EC", {
+    timeZone: "America/Guayaquil",
+    day: "2-digit",
+    month: "long",
+    year: "numeric",
+  }).format(now);
+
+  const docenteName = profile?.full_name || "Docente";
+  const docenteIdentification = profile?.identification || "";
+  const resolvedRecommendations =
+    recommendations ||
+    "Pendiente de valoración y recomendaciones del Departamento de Consejería Estudiantil (DECE).";
+
+  // Generar PDF institucional oficial del Reporte DECE e indexarlo con SHA-256 + pgvector
+  let reportDocumentId: string | null = null;
+  let reportFileName: string | null = null;
+
+  try {
+    const admin = createAdminClient();
+    const reportCode = `DECE-${year}-${studentCode.replace(/^EST-/, "")}-${String(
+      now.getTime()
+    ).slice(-3)}`;
+
+    const pdfBuffer = await generateDeceReportPdf({
+      reportCode,
+      emissionDateLabel,
+      docenteName,
+      docenteIdentification,
+      studentName,
+      studentIdNumber,
+      gradeCourse,
+      categoryLabel: DECE_CATEGORY_LABELS[category],
+      priorityLabel: PRIORITY_LABELS[priority],
+      summary,
+      recommendations: resolvedRecommendations,
+      linkedDocumentTitle: documentTitle,
+    });
+
+    const sha256Hash = computeSha256(pdfBuffer);
+    const safeSlug = slugifyFilePart(studentName) || "Estudiante";
+    reportFileName = `Reporte_DECE_${safeSlug}_${studentCode}.pdf`;
+    const storagePath = `dece-reports/${year}/${now.getTime()}_${reportFileName}`;
+
+    const { error: uploadErr } = await admin.storage
+      .from("documentos")
+      .upload(storagePath, pdfBuffer, {
+        contentType: "application/pdf",
+        upsert: false,
+      });
+
+    if (!uploadErr) {
+      const { data: docTypes } = await admin
+        .from("document_types")
+        .select("id, name");
+
+      const actaType =
+        (docTypes ?? []).find((t) => t.name.toLowerCase() === "acta") ??
+        (docTypes ?? []).find((t) => t.name.toLowerCase() === "oficio") ??
+        (docTypes ?? [])[0] ??
+        null;
+
+      const fullReportText = [
+        `REPORTE OFICIAL DE SEGUIMIENTO ESTUDIANTIL (DECE) ${reportCode}`,
+        `Institución: Unidad Educativa San José — Guayaquil`,
+        `Fecha de emisión: ${emissionDateLabel}`,
+        `Docente reportante: ${docenteName} (CI: ${docenteIdentification})`,
+        `Estudiante: ${studentName}${studentIdNumber ? ` (CI: ${studentIdNumber})` : ""} — Expediente: ${studentCode}`,
+        `Curso / Paralelo: ${gradeCourse}`,
+        `Motivo / Categoría: ${DECE_CATEGORY_LABELS[category]}`,
+        `Prioridad: ${PRIORITY_LABELS[priority]}`,
+        `Observación docente: ${summary}`,
+        `Acciones pedagógicas y recomendaciones: ${resolvedRecommendations}`,
+        documentTitle ? `Documento de respaldo vinculado: ${documentTitle}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n");
+
+      const docTitle = `Reporte DECE (${DECE_CATEGORY_LABELS[category]}) — ${studentName} • ${gradeCourse}`;
+
+      const { data: insertedDoc } = await admin
+        .from("documents")
+        .insert({
+          title: docTitle,
+          file_name: reportFileName,
+          file_type: "pdf",
+          file_size_bytes: pdfBuffer.length,
+          storage_path: storagePath,
+          sha256_hash: sha256Hash,
+          document_type_id: actaType?.id ?? null,
+          confidence_score: 0.99,
+          access_level: "confidencial",
+          uploaded_by: user.id,
+          extracted_text: fullReportText,
+        })
+        .select("id")
+        .single();
+
+      if (insertedDoc?.id) {
+        reportDocumentId = insertedDoc.id;
+
+        await admin.from("document_metadata").insert({
+          document_id: insertedDoc.id,
+          emission_date: emissionDateIso,
+          author: docenteName,
+          origin_department: "DECE / Seguimiento Estudiantil",
+          topic: `${DECE_CATEGORY_LABELS[category]} — ${studentName} (${gradeCourse})`,
+          keywords: [
+            "DECE",
+            "seguimiento estudiantil",
+            DECE_CATEGORY_LABELS[category],
+            gradeCourse,
+            studentName,
+            docenteName,
+          ],
+          entities: [
+            { text: studentName, type: "ESTUDIANTE" },
+            { text: docenteName, type: "DOCENTE" },
+            { text: gradeCourse, type: "CURSO" },
+          ],
+          summary: `Reporte de seguimiento estudiantil DECE (${DECE_CATEGORY_LABELS[category]}, prioridad ${priority}) emitido por ${docenteName} sobre ${studentName} (${gradeCourse}): ${summary.slice(0, 220)}`,
+        });
+
+        if (isAiConfigured()) {
+          try {
+            const embeddings = await generateEmbeddings([fullReportText]);
+            if (embeddings[0]) {
+              await admin.from("document_vectors").insert({
+                document_id: insertedDoc.id,
+                chunk_index: 0,
+                chunk_text: fullReportText,
+                embedding: toPgVectorLiteral(embeddings[0]),
+              });
+            }
+          } catch {
+            // No bloquear la creación del caso si falla el embedding
+          }
+        }
+      }
+    }
+  } catch {
+    // Si falla la generación del PDF auxiliar, no bloquear el registro de la ficha DECE
+  }
+
   const record: DeceFollowUpRecord = {
     id: crypto.randomUUID(),
     studentCode,
+    studentIdNumber,
     studentName,
     gradeCourse,
     category,
     priority,
     status: "abierto",
     summary,
-    recommendations:
-      recommendations ||
-      "Pendiente de valoración y recomendaciones del Departamento de Consejería Estudiantil (DECE).",
+    recommendations: resolvedRecommendations,
     assignedDocenteId: user.id,
-    assignedDocenteName: profile?.full_name || "Docente",
+    assignedDocenteName: docenteName,
     createdById: user.id,
-    createdByName: profile?.full_name || "Docente",
+    createdByName: docenteName,
     documentId,
     documentTitle,
+    notifySecretaria,
+    secretariaDispatchStatus: notifySecretaria ? "pendiente" : "no_aplica",
+    secretariaDispatchedAt: null,
+    secretariaDispatchedBy: null,
+    secretariaDispatchCode: null,
+    reportDocumentId,
+    reportFileName,
     createdAt: nowIso,
     updatedAt: nowIso,
   };
@@ -144,13 +325,17 @@ export async function POST(request: NextRequest) {
     await supabase.from("audit_logs").insert({
       user_id: user.id,
       action: "VIEW",
-      document_id: documentId,
+      document_id: reportDocumentId ?? documentId,
       details: {
         module: "SEGUIMIENTO_DECE",
         operation: "CREATE_CASE",
         student_code: studentCode,
+        student_name: studentName,
+        grade_course: gradeCourse,
         category,
         priority,
+        notify_secretaria: notifySecretaria,
+        report_file_name: reportFileName,
       },
     });
   } catch {
@@ -186,34 +371,50 @@ export async function PATCH(request: NextRequest) {
 
   if (!id || !isDeceStatus(status)) {
     return NextResponse.json(
-      { error: "Identificador o estado de seguimiento inválido." },
+      { error: "ID de caso o estado de seguimiento inválido." },
       { status: 400 }
     );
   }
 
   const store = await readAcademicStore();
-  const target = store.deceCases.find((c) => c.id === id);
-
-  if (!target) {
+  const idx = store.deceCases.findIndex((c) => c.id === id);
+  if (idx === -1) {
     return NextResponse.json(
-      { error: "Registro de seguimiento no encontrado." },
+      { error: "Caso de seguimiento no encontrado." },
       { status: 404 }
     );
   }
 
-  if (target.assignedDocenteId !== user.id && target.createdById !== user.id) {
+  const current = store.deceCases[idx];
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("role")
+    .eq("id", user.id)
+    .maybeSingle();
+
+  const isPrivileged =
+    profile?.role === "rector" || profile?.role === "secretaria";
+  if (
+    !isPrivileged &&
+    current.assignedDocenteId !== user.id &&
+    current.createdById !== user.id
+  ) {
     return NextResponse.json(
-      { error: "No tienes autorización sobre este registro DECE." },
+      { error: "No autorizado para modificar este caso DECE." },
       { status: 403 }
     );
   }
 
-  target.status = status;
-  if (recommendations !== undefined && recommendations.length > 0) {
-    target.recommendations = recommendations;
-  }
-  target.updatedAt = new Date().toISOString();
+  const updated: DeceFollowUpRecord = {
+    ...current,
+    status,
+    recommendations:
+      recommendations !== undefined ? recommendations : current.recommendations,
+    updatedAt: new Date().toISOString(),
+  };
 
+  store.deceCases[idx] = updated;
   await writeAcademicStore(store);
-  return NextResponse.json({ ok: true, deceCase: target });
+
+  return NextResponse.json({ ok: true, deceCase: updated });
 }

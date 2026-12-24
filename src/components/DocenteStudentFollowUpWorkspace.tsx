@@ -3,9 +3,11 @@
 import { useMemo, useState, type FormEvent } from "react";
 import {
   AlertTriangle,
+  Bell,
   CheckCircle2,
   Clock,
   Download,
+  Eye,
   FileText,
   GraduationCap,
   HeartHandshake,
@@ -13,9 +15,11 @@ import {
   Lock,
   PlusCircle,
   Search,
+  Send,
   ShieldCheck,
   X,
 } from "lucide-react";
+import { DocumentPreviewModal } from "@/components/DocumentPreviewModal";
 import type {
   DeceCaseStatus,
   DeceCategory,
@@ -118,9 +122,12 @@ export function DocenteStudentFollowUpWorkspace({
 
   // Formulario nuevo caso / derivación DECE
   const [studentName, setStudentName] = useState("");
+  const [studentIdNumber, setStudentIdNumber] = useState("");
   const [studentCode, setStudentCode] = useState("");
   const [gradeCourse, setGradeCourse] = useState("");
+  const [notifySecretaria, setNotifySecretaria] = useState(true);
   const [showStudentSuggestions, setShowStudentSuggestions] = useState(false);
+  const [previewDocId, setPreviewDocId] = useState<string | null>(null);
 
   const courseOptions = useMemo(() => {
     const counts = new Map<string, number>();
@@ -183,6 +190,7 @@ export function DocenteStudentFollowUpWorkspace({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           studentName,
+          studentIdNumber: studentIdNumber || null,
           studentCode,
           gradeCourse,
           category,
@@ -191,6 +199,7 @@ export function DocenteStudentFollowUpWorkspace({
           recommendations,
           documentId: linkedDoc?.id ?? null,
           documentTitle: linkedDoc?.title ?? null,
+          notifySecretaria,
         }),
       });
       const payload = (await res.json()) as {
@@ -205,13 +214,17 @@ export function DocenteStudentFollowUpWorkspace({
       } else {
         setCases((prev) => [payload.deceCase!, ...prev]);
         setStudentName("");
+        setStudentIdNumber("");
         setStudentCode("");
         setGradeCourse("");
         setSummary("");
         setRecommendations("");
         setLinkedDocId("");
+        setNotifySecretaria(true);
         setFormSuccess(
-          `Ficha de seguimiento ${payload.deceCase.studentCode} registrada y auditada de forma segura.`
+          payload.deceCase.notifySecretaria
+            ? `Ficha ${payload.deceCase.studentCode} registrada con PDF oficial SHA-256 y notificada a Secretaría General para despacho al representante legal.`
+            : `Ficha de seguimiento ${payload.deceCase.studentCode} registrada y auditada de forma segura.`
         );
         setShowForm(false);
       }
@@ -421,6 +434,7 @@ export function DocenteStudentFollowUpWorkspace({
                       type="button"
                       onClick={() => {
                         setStudentName("");
+                        setStudentIdNumber("");
                         setStudentCode("");
                       }}
                       className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-ue-gray hover:text-ue-crimson"
@@ -447,6 +461,7 @@ export function DocenteStudentFollowUpWorkspace({
                           onMouseDown={(e) => {
                             e.preventDefault();
                             setStudentName(st.studentName);
+                            setStudentIdNumber(st.studentIdNumber);
                             setStudentCode(
                               `EST-${st.studentIdNumber.slice(-4)}`
                             );
@@ -612,6 +627,29 @@ export function DocenteStudentFollowUpWorkspace({
               />
             </div>
 
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-2xl border border-ue-crimson/20 bg-ue-crimson-soft/35 p-3.5 text-xs">
+              <input
+                type="checkbox"
+                checked={notifySecretaria}
+                onChange={(e) => setNotifySecretaria(e.target.checked)}
+                className="mt-0.5 h-4 w-4 rounded border-ue-crimson/40 accent-ue-crimson"
+              />
+              <div>
+                <p className="flex items-center gap-1.5 font-bold text-ue-crimson-deep">
+                  <Bell className="h-3.5 w-3.5 text-ue-crimson" />
+                  Generar PDF oficial y notificar a Secretaría para avisar al
+                  representante legal
+                </p>
+                <p className="mt-0.5 text-[11px] text-foreground/75">
+                  El sistema emitirá automáticamente el reporte oficial PDF con
+                  sello SHA-256 (indexado en IA) y enviará la alerta a{" "}
+                  <strong>Secretaría General</strong> y{" "}
+                  <strong>Rectorado</strong> para su despacho al representante
+                  sin exponer datos personales (LOPDP).
+                </p>
+              </div>
+            </label>
+
             {formError && (
               <div className="flex items-start gap-2 rounded-xl border border-ue-crimson/30 bg-ue-crimson-soft/60 p-3 text-xs text-ue-crimson-deep">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-ue-crimson" />
@@ -632,10 +670,14 @@ export function DocenteStudentFollowUpWorkspace({
                 disabled={submitting}
                 className="inline-flex items-center gap-2 rounded-xl bg-ue-crimson px-5 py-2 text-xs font-bold text-white shadow-sm hover:bg-ue-crimson-dark disabled:opacity-60"
               >
-                {submitting && (
+                {submitting ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin text-ue-gold" />
+                ) : (
+                  <Send className="h-3.5 w-3.5 text-ue-gold" />
                 )}
-                Guardar Ficha Segura
+                {notifySecretaria
+                  ? "Guardar y Enviar a Secretaría"
+                  : "Guardar Ficha Segura"}
               </button>
             </div>
           </form>
@@ -692,6 +734,21 @@ export function DocenteStudentFollowUpWorkspace({
                           >
                             {sStyle.label}
                           </span>
+                          {c.secretariaDispatchStatus === "notificado" && (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-600/25 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                              <CheckCircle2 className="h-3 w-3" />
+                              Notificado al representante
+                              {c.secretariaDispatchCode
+                                ? ` (${c.secretariaDispatchCode})`
+                                : ""}
+                            </span>
+                          )}
+                          {c.secretariaDispatchStatus === "pendiente" && (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                              <Bell className="h-3 w-3" />
+                              Enviado a Secretaría (pendiente)
+                            </span>
+                          )}
                         </div>
                         <h4 className="mt-1.5 text-sm font-bold text-foreground">
                           {c.studentName}{" "}
@@ -734,17 +791,31 @@ export function DocenteStudentFollowUpWorkspace({
                         <Clock className="h-3 w-3" />
                         Actualizado: {formatDate(c.updatedAt)}
                       </span>
-                      {c.documentId && (
-                        <a
-                          href={`/api/documents/${c.documentId}/download`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 font-bold text-ue-crimson hover:underline"
-                        >
-                          <Download className="h-3 w-3" />
-                          {c.documentTitle || "Ver respaldo adjunto"}
-                        </a>
-                      )}
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        {c.reportDocumentId && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPreviewDocId(c.reportDocumentId ?? null)
+                            }
+                            className="inline-flex items-center gap-1 rounded-lg border border-ue-crimson/30 bg-ue-crimson-soft/60 px-2 py-1 text-[11px] font-bold text-ue-crimson transition hover:bg-ue-crimson hover:text-white"
+                          >
+                            <Eye className="h-3 w-3" />
+                            Ver PDF oficial
+                          </button>
+                        )}
+                        {c.documentId && (
+                          <a
+                            href={`/api/documents/${c.documentId}/download`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 font-bold text-ue-crimson hover:underline"
+                          >
+                            <Download className="h-3 w-3" />
+                            {c.documentTitle || "Ver respaldo adjunto"}
+                          </a>
+                        )}
+                      </div>
                     </div>
                   </article>
                 );
@@ -813,6 +884,12 @@ export function DocenteStudentFollowUpWorkspace({
           </div>
         </div>
       </section>
+
+      <DocumentPreviewModal
+        key={previewDocId ?? "closed"}
+        documentId={previewDocId}
+        onClose={() => setPreviewDocId(null)}
+      />
     </div>
   );
 }

@@ -3,8 +3,10 @@ import {
   Activity,
   AlertTriangle,
   ArrowUpRight,
+  Bell,
   CheckCircle2,
   Database,
+  Download,
   FileText,
   FolderKanban,
   KeyRound,
@@ -32,9 +34,26 @@ export interface DocumentTypeSummary {
 export interface AuditEventItem {
   id: string;
   action: string;
+  actionLabel?: string;
+  actionBadgeClass?: string;
   actorName: string;
   actorId: string;
   detail: string;
+  createdAt: string;
+}
+
+export interface RectorDeceAlertItem {
+  id: string;
+  studentCode: string;
+  studentName: string;
+  gradeCourse: string;
+  docenteName: string;
+  categoryLabel: string;
+  priority: "baja" | "media" | "alta";
+  summary: string;
+  dispatchStatus: "no_aplica" | "pendiente" | "notificado";
+  dispatchCode: string | null;
+  reportDocumentId: string | null;
   createdAt: string;
 }
 
@@ -52,6 +71,7 @@ export interface RectorDashboardData {
   lowConfidenceCount: number;
   documentTypes: DocumentTypeSummary[];
   recentAuditEvents: AuditEventItem[];
+  deceAlerts?: RectorDeceAlertItem[];
 }
 
 const ACCESS_BADGE: Record<
@@ -184,6 +204,111 @@ export function RectorExecutiveDashboard({
           </div>
         </div>
       </section>
+
+      {/* Supervisión Ejecutiva: Reportes Docentes (DECE) */}
+      {(data.deceAlerts ?? []).length > 0 && (
+        <section className="rounded-3xl border border-ue-crimson/25 bg-gradient-to-br from-[#FFF7F8] via-white to-[#FFFDF5] p-5 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ue-border pb-3">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-ue-crimson text-ue-gold">
+                <Bell className="h-4 w-4" />
+              </span>
+              <div>
+                <h3 className="text-sm font-bold text-ue-crimson-deep">
+                  Supervisión de Reportes Docentes (DECE)
+                </h3>
+                <p className="text-xs text-foreground/65">
+                  Alertas estudiantiles enviadas por docentes a Secretaría para
+                  notificación oficial al representante
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
+              {(data.deceAlerts ?? []).filter(
+                (a) => a.dispatchStatus === "pendiente"
+              ).length > 0 && (
+                <span className="rounded-full bg-ue-crimson px-2.5 py-0.5 text-[11px] text-ue-gold">
+                  {
+                    (data.deceAlerts ?? []).filter(
+                      (a) => a.dispatchStatus === "pendiente"
+                    ).length
+                  }{" "}
+                  pendiente(s) en Secretaría
+                </span>
+              )}
+              <Link
+                href="/panel/rector/auditoria"
+                className="inline-flex items-center gap-1 text-xs font-bold text-ue-crimson hover:underline"
+              >
+                Ver auditoría
+                <ArrowUpRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
+          </div>
+
+          <div className="mt-3 max-h-60 space-y-2 overflow-y-auto pr-1">
+            {(data.deceAlerts ?? []).map((al) => (
+              <div
+                key={al.id}
+                className="flex flex-col justify-between gap-2 rounded-2xl border border-ue-border bg-white p-3.5 text-xs sm:flex-row sm:items-center"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-mono text-[11px] font-bold text-ue-crimson">
+                      {al.studentCode}
+                    </span>
+                    <span
+                      className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                        al.priority === "alta"
+                          ? "border-ue-crimson/30 bg-ue-crimson-soft text-ue-crimson"
+                          : "border-ue-gold-dark/25 bg-ue-gold-soft text-[#7A5900]"
+                      }`}
+                    >
+                      Prioridad {al.priority.toUpperCase()}
+                    </span>
+                    {al.dispatchStatus === "notificado" ? (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-emerald-600/25 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                        <CheckCircle2 className="h-3 w-3" />
+                        Notificado al representante
+                        {al.dispatchCode ? ` (${al.dispatchCode})` : ""}
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                        Pendiente de despacho en Secretaría
+                      </span>
+                    )}
+                    <span className="text-[10px] text-ue-gray">
+                      • {al.createdAt}
+                    </span>
+                  </div>
+                  <p className="mt-1 font-bold text-foreground">
+                    {al.studentName}{" "}
+                    <span className="font-normal text-ue-gray">
+                      ({al.gradeCourse}) • Docente: {al.docenteName} •{" "}
+                      {al.categoryLabel}
+                    </span>
+                  </p>
+                  <p className="mt-0.5 line-clamp-1 text-[11px] text-foreground/70">
+                    {al.summary}
+                  </p>
+                </div>
+
+                {al.reportDocumentId && (
+                  <a
+                    href={`/api/documents/${al.reportDocumentId}/download`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-ue-crimson/30 bg-ue-crimson-soft/60 px-3 py-1.5 text-[11px] font-bold text-ue-crimson transition hover:bg-ue-crimson hover:text-white"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    Abrir PDF
+                  </a>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* 2. Cuatro Tarjetas KPI en Vivo */}
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -454,17 +579,20 @@ export function RectorExecutiveDashboard({
                   </tr>
                 ) : (
                   data.recentAuditEvents.map((ev) => {
-                    const meta = AUDIT_ACTION_META[ev.action] ?? {
+                    const fallbackMeta = AUDIT_ACTION_META[ev.action] ?? {
                       label: ev.action,
                       badgeClass: "bg-slate-100 text-slate-700 border-slate-300",
                     };
+                    const badgeLabel = ev.actionLabel ?? fallbackMeta.label;
+                    const badgeClass =
+                      ev.actionBadgeClass ?? fallbackMeta.badgeClass;
                     return (
                       <tr key={ev.id} className="hover:bg-ue-crimson-soft/15">
                         <td className="py-2.5 pr-3 whitespace-nowrap">
                           <span
-                            className={`inline-flex rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${meta.badgeClass}`}
+                            className={`inline-flex rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${badgeClass}`}
                           >
-                            {meta.label}
+                            {badgeLabel}
                           </span>
                         </td>
                         <td className="py-2.5 pr-3">

@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { LogoutButton } from "@/components/LogoutButton";
 import { ResponsivePanelLayout } from "@/components/ResponsivePanelLayout";
+import { readAcademicStore } from "@/lib/academic-store";
 import {
   ROLE_CONFIG,
   type RoleModuleCard,
@@ -46,7 +47,7 @@ const ICON_MAP: Record<RoleModuleCard["iconName"], LucideIcon> = {
   brain: Brain,
 };
 
-export function RoleDashboardShell({
+export async function RoleDashboardShell({
   roleKey,
   profile,
   activeNav = "home",
@@ -78,6 +79,18 @@ export function RoleDashboardShell({
   children?: ReactNode;
 }) {
   const config = ROLE_CONFIG[roleKey];
+
+  let pendingDeceCount = 0;
+  if (roleKey === "secretaria") {
+    try {
+      const academicStore = await readAcademicStore();
+      pendingDeceCount = academicStore.deceCases.filter(
+        (c) => c.notifySecretaria && c.secretariaDispatchStatus === "pendiente"
+      ).length;
+    } catch {
+      pendingDeceCount = 0;
+    }
+  }
 
   const sidebarContent = (
     <>
@@ -495,20 +508,34 @@ export function RoleDashboardShell({
                   <li>
                     <Link
                       href="/panel/secretaria/despacho"
-                      className={`flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold transition ${
+                      className={`flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold transition ${
                         activeNav === "despacho"
                           ? "bg-ue-crimson text-white shadow-sm shadow-ue-crimson/20"
                           : "text-foreground/75 hover:bg-ue-crimson-soft/70 hover:text-ue-crimson"
                       }`}
                     >
-                      <Search
-                        className={`h-4 w-4 ${
-                          activeNav === "despacho"
-                            ? "text-ue-gold"
-                            : "text-ue-crimson/70"
-                        }`}
-                      />
-                      Búsqueda y Despacho
+                      <span className="flex items-center gap-2.5">
+                        <Search
+                          className={`h-4 w-4 ${
+                            activeNav === "despacho"
+                              ? "text-ue-gold"
+                              : "text-ue-crimson/70"
+                          }`}
+                        />
+                        Búsqueda y Despacho
+                      </span>
+                      {pendingDeceCount > 0 && (
+                        <span
+                          title={`${pendingDeceCount} reporte(s) docente(s) pendiente(s) de notificar`}
+                          className={`inline-flex min-w-5 items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-extrabold ${
+                            activeNav === "despacho"
+                              ? "bg-ue-gold text-ue-crimson-deep"
+                              : "bg-ue-crimson text-ue-gold"
+                          }`}
+                        >
+                          {pendingDeceCount}
+                        </span>
+                      )}
                     </Link>
                   </li>
                   <li>

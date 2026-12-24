@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { computeSha256 } from "@/lib/security";
 import { isMailerConfigured, sendDispatchedDocumentEmail } from "@/lib/mailer";
+import { readAcademicStore, writeAcademicStore } from "@/lib/academic-store";
 import {
   readSecretariaStore,
   writeSecretariaStore,
@@ -78,6 +79,10 @@ export async function POST(request: NextRequest) {
   const deliveryChannel = String(body.deliveryChannel ?? "correo").trim();
   const recipientEmail = String(body.recipientEmail ?? "").trim().toLowerCase().slice(0, 160);
   const notes = String(body.notes ?? "").trim().slice(0, 500);
+  const deceCaseId =
+    typeof body.deceCaseId === "string" && body.deceCaseId.trim()
+      ? body.deceCaseId.trim()
+      : null;
 
   if (!documentId || requesterName.length < 3 || requesterEntity.length < 2) {
     return NextResponse.json(
@@ -219,6 +224,30 @@ export async function POST(request: NextRequest) {
   store.dispatches = [dispatch, ...store.dispatches].slice(0, 300);
   await writeSecretariaStore(store);
 
+  // Si corresponde a un reporte docente DECE, marcarlo como notificado al representante
+  if (deceCaseId) {
+    try {
+      const academicStore = await readAcademicStore();
+      const targetIdx = academicStore.deceCases.findIndex(
+        (c) => c.id === deceCaseId
+      );
+      if (targetIdx !== -1) {
+        const nowIso = new Date().toISOString();
+        academicStore.deceCases[targetIdx] = {
+          ...academicStore.deceCases[targetIdx],
+          secretariaDispatchStatus: "notificado",
+          secretariaDispatchedAt: nowIso,
+          secretariaDispatchedBy: dispatchedBy,
+          secretariaDispatchCode: dispatch.code,
+          updatedAt: nowIso,
+        };
+        await writeAcademicStore(academicStore);
+      }
+    } catch {
+      // No bloquear la respuesta de despacho por sincronización auxiliar
+    }
+  }
+
   try {
     await supabase.from("audit_logs").insert({
       user_id: user.id,
@@ -233,6 +262,7 @@ export async function POST(request: NextRequest) {
         recipient_email: dispatch.recipientEmail,
         email_sent: emailSent,
         file_name: doc.file_name,
+        dece_case_id: deceCaseId,
       },
     });
   } catch {

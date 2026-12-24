@@ -3,6 +3,7 @@
 import { useMemo, useState, type FormEvent } from "react";
 import {
   AlertCircle,
+  Bell,
   CheckCircle2,
   Download,
   Eye,
@@ -53,6 +54,27 @@ export interface RegisteredRepresentativeOption {
   studentIdNumber: string;
   studentName: string;
   gradeCourse: string;
+}
+
+export interface PendingDeceNotificationItem {
+  caseId: string;
+  studentCode: string;
+  studentName: string;
+  studentIdNumber: string | null;
+  gradeCourse: string;
+  docenteName: string;
+  categoryLabel: string;
+  priority: "baja" | "media" | "alta";
+  summary: string;
+  recommendations: string;
+  reportDocumentId: string;
+  reportFileName: string;
+  linkedDocumentTitle: string | null;
+  repName: string | null;
+  repIdNumber: string | null;
+  repEmail: string | null;
+  repPhone: string | null;
+  createdAt: string;
 }
 
 interface SemanticMatch {
@@ -112,12 +134,14 @@ function formatDate(iso: string): string {
 
 export function SecretariaDispatchWorkspace({
   initialDispatches,
+  initialPendingDeceReports = [],
   documents,
   internalStaff,
   registeredRepresentatives = [],
   aiConfigured,
 }: {
   initialDispatches: DispatchRecord[];
+  initialPendingDeceReports?: PendingDeceNotificationItem[];
   documents: DispatchableDocOption[];
   internalStaff: InternalStaffOption[];
   registeredRepresentatives?: RegisteredRepresentativeOption[];
@@ -125,6 +149,13 @@ export function SecretariaDispatchWorkspace({
 }) {
   const [dispatches, setDispatches] =
     useState<DispatchRecord[]>(initialDispatches);
+  const [pendingDece, setPendingDece] = useState<PendingDeceNotificationItem[]>(
+    initialPendingDeceReports
+  );
+  const [dispatchingDeceId, setDispatchingDeceId] = useState<string | null>(
+    null
+  );
+  const [activeDeceCaseId, setActiveDeceCaseId] = useState<string | null>(null);
   const [typeFilter, setTypeFilter] = useState<"all" | DispatchRequestType>(
     "all"
   );
@@ -372,6 +403,7 @@ export function SecretariaDispatchWorkspace({
           deliveryChannel,
           recipientEmail: deliveryChannel === "correo" ? recipientEmail : "",
           notes,
+          deceCaseId: activeDeceCaseId,
         }),
       });
       const payload = (await res.json()) as {
@@ -386,6 +418,12 @@ export function SecretariaDispatchWorkspace({
         );
       } else {
         setDispatches((prev) => [payload.dispatch!, ...prev]);
+        if (activeDeceCaseId) {
+          setPendingDece((prev) =>
+            prev.filter((item) => item.caseId !== activeDeceCaseId)
+          );
+          setActiveDeceCaseId(null);
+        }
         setRequesterName("");
         setRequesterEntity("");
         setRecipientEmail("");
@@ -417,6 +455,78 @@ export function SecretariaDispatchWorkspace({
     } finally {
       setDeletingId(null);
     }
+  }
+
+  async function handleQuickDispatchDece(item: PendingDeceNotificationItem) {
+    if (!item.repEmail || !item.repName) {
+      handleLoadDeceIntoForm(item);
+      setDispatchError(
+        `No se encontró correo registrado para el representante de ${item.studentName}. Completa el correo en el formulario de despacho para enviarlo.`
+      );
+      return;
+    }
+
+    setDispatchingDeceId(item.caseId);
+    setDispatchError(null);
+    setDispatchSuccess(null);
+
+    try {
+      const res = await fetch("/api/secretaria/dispatch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          documentId: item.reportDocumentId,
+          deceCaseId: item.caseId,
+          requestType: "externa",
+          requesterName: item.repName,
+          requesterEntity: `Representante Legal • ${item.gradeCourse}`,
+          deliveryChannel: "correo",
+          recipientEmail: item.repEmail,
+          notes: `Notificación oficial DECE (${item.categoryLabel}) emitida por ${item.docenteName} sobre el estudiante ${item.studentName} (${item.gradeCourse}).`,
+        }),
+      });
+      const payload = (await res.json()) as {
+        ok?: boolean;
+        dispatch?: DispatchRecord;
+        error?: string;
+      };
+      if (!res.ok || !payload.dispatch) {
+        setDispatchError(
+          payload.error ||
+            "No se pudo enviar el reporte DECE al representante."
+        );
+      } else {
+        setDispatches((prev) => [payload.dispatch!, ...prev]);
+        setPendingDece((prev) =>
+          prev.filter((entry) => entry.caseId !== item.caseId)
+        );
+        setDispatchSuccess(
+          `Reporte DECE despachado (${payload.dispatch.code}) y enviado por correo con PDF oficial adjunto a ${item.repName} (${item.repEmail}).`
+        );
+      }
+    } catch {
+      setDispatchError(
+        "Error de conexión al intentar enviar el reporte DECE al representante."
+      );
+    } finally {
+      setDispatchingDeceId(null);
+    }
+  }
+
+  function handleLoadDeceIntoForm(item: PendingDeceNotificationItem) {
+    setActiveDeceCaseId(item.caseId);
+    setSelectedDocId(item.reportDocumentId);
+    setRequestType("externa");
+    setDeliveryChannel("correo");
+    setRequesterName(item.repName ?? "");
+    setRequesterEntity(`Representante Legal • ${item.gradeCourse}`);
+    setRecipientEmail(item.repEmail ?? "");
+    setNotes(
+      `Reporte DECE (${item.categoryLabel}) emitido por ${item.docenteName} sobre ${item.studentName} (${item.gradeCourse}): ${item.summary.slice(0, 200)}`
+    );
+    setAutoLinkedHint(
+      `Cargado reporte docente DECE (${item.studentCode}) de ${item.docenteName} para ${item.studentName}.`
+    );
   }
 
   const filteredDispatches =
@@ -454,6 +564,144 @@ export function SecretariaDispatchWorkspace({
           </a>
         </div>
       </section>
+
+      {/* Bandeja de Notificaciones de Reportes Docentes (DECE) Pendientes */}
+      {pendingDece.length > 0 && (
+        <section className="rounded-3xl border-2 border-ue-crimson/30 bg-gradient-to-br from-[#FFF8F8] via-white to-[#FFFDF4] p-6 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-ue-border pb-3.5">
+            <div className="flex items-center gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-ue-crimson text-ue-gold shadow-xs">
+                <Bell className="h-5 w-5" />
+              </span>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-base font-bold text-ue-crimson-deep">
+                    Notificaciones de Reportes Docentes (DECE) Pendientes
+                  </h3>
+                  <span className="rounded-full bg-ue-crimson px-2.5 py-0.5 text-[11px] font-bold text-ue-gold">
+                    {pendingDece.length} pendiente(s)
+                  </span>
+                </div>
+                <p className="mt-0.5 text-xs text-foreground/70">
+                  Reportes oficiales PDF enviados por docentes para que
+                  Secretaría notifique por correo al representante legal bajo
+                  control LOPDP.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-4 max-h-[340px] space-y-3 overflow-y-auto pr-1">
+            {pendingDece.map((item) => {
+              const isHigh = item.priority === "alta";
+              const isSending = dispatchingDeceId === item.caseId;
+              return (
+                <article
+                  key={item.caseId}
+                  className="rounded-2xl border border-ue-border bg-white p-4 shadow-2xs"
+                >
+                  <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-start">
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-mono text-[11px] font-bold text-ue-crimson">
+                          {item.studentCode}
+                        </span>
+                        <span
+                          className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                            isHigh
+                              ? "border-ue-crimson/30 bg-ue-crimson-soft text-ue-crimson"
+                              : "border-ue-gold-dark/30 bg-ue-gold-soft text-[#7A5900]"
+                          }`}
+                        >
+                          Prioridad {item.priority.toUpperCase()}
+                        </span>
+                        <span className="rounded-full border border-ue-border bg-background px-2 py-0.5 text-[10px] font-semibold text-foreground/80">
+                          {item.categoryLabel}
+                        </span>
+                        <span className="text-[11px] text-ue-gray">
+                          • {formatDate(item.createdAt)}
+                        </span>
+                      </div>
+
+                      <p className="text-sm font-bold text-foreground">
+                        Estudiante: {item.studentName}{" "}
+                        <span className="font-normal text-ue-gray">
+                          • {item.gradeCourse}
+                        </span>
+                      </p>
+
+                      <p className="text-xs text-foreground/75">
+                        <strong>Reportado por Docente:</strong>{" "}
+                        {item.docenteName}
+                      </p>
+
+                      <p className="rounded-xl bg-background/70 p-2.5 text-xs leading-relaxed text-foreground/85">
+                        {item.summary}
+                      </p>
+
+                      {item.repName ? (
+                        <p className="flex flex-wrap items-center gap-1.5 text-xs text-emerald-800">
+                          <Mail className="h-3.5 w-3.5 text-emerald-600" />
+                          <strong>Representante Legal:</strong> {item.repName}
+                          {item.repIdNumber ? ` (CI ${item.repIdNumber})` : ""}
+                          {" • "}
+                          <span className="font-mono font-semibold">
+                            {item.repEmail || "Sin correo"}
+                          </span>
+                        </p>
+                      ) : (
+                        <p className="text-xs font-medium text-amber-800">
+                          Representante no vinculado automáticamente — usa
+                          &laquo;Cargar en formulario&raquo; para ingresar el
+                          correo destino.
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="flex shrink-0 flex-wrap items-center gap-2 lg:flex-col lg:items-stretch">
+                      {item.reportDocumentId && (
+                        <button
+                          type="button"
+                          onClick={() => setPreviewDocId(item.reportDocumentId)}
+                          className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-ue-crimson/30 bg-ue-crimson-soft/60 px-3 py-2 text-xs font-bold text-ue-crimson transition hover:bg-ue-crimson hover:text-white"
+                        >
+                          <Eye className="h-3.5 w-3.5" />
+                          Vista previa PDF
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        disabled={isSending}
+                        onClick={() => void handleQuickDispatchDece(item)}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-ue-crimson px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-ue-crimson-dark disabled:opacity-60"
+                      >
+                        {isSending ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin text-ue-gold" />
+                        ) : (
+                          <Send className="h-3.5 w-3.5 text-ue-gold" />
+                        )}
+                        {isSending
+                          ? "Enviando..."
+                          : "Despachar al Representante"}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleLoadDeceIntoForm(item)}
+                        className="inline-flex items-center justify-center gap-1 rounded-xl border border-ue-border bg-white px-3 py-1.5 text-[11px] font-semibold text-foreground/75 transition hover:border-ue-crimson hover:text-ue-crimson"
+                      >
+                        <Link2 className="h-3 w-3" />
+                        Cargar en formulario
+                      </button>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Grid Principal: Buscador Híbrido IA + Formulario de Despacho */}
       <section className="grid gap-5 lg:grid-cols-12">
