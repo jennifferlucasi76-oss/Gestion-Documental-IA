@@ -8,7 +8,6 @@ import {
 } from "@/lib/academic-store";
 import { readSecretariaStore } from "@/lib/secretaria-store";
 import { readStudentsStore } from "@/lib/students-store";
-import { isAiConfigured } from "@/lib/ai";
 import {
   EXCEL_ROLE_LABELS,
   SHOW_COORDINADOR_ROLE,
@@ -182,7 +181,6 @@ async function DespachoContent() {
         documents={docs}
         internalStaff={internalStaff}
         registeredRepresentatives={registeredRepresentatives}
-        aiConfigured={isAiConfigured()}
       />
     </RoleDashboardShell>
   );

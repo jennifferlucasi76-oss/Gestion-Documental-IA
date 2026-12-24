@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import {
   AlertCircle,
   Ban,
@@ -16,18 +16,12 @@ import {
   Mail,
   MailOpen,
   Paperclip,
-  Search,
   Send,
-  Sparkles,
   Trash2,
   UserCheck,
   X,
 } from "lucide-react";
 import { DocumentPreviewModal } from "@/components/DocumentPreviewModal";
-import {
-  extractBestExcerpt,
-  splitTextWithHighlights,
-} from "@/lib/search-highlight";
 import type {
   DispatchDeliveryChannel,
   DispatchRecord,
@@ -87,18 +81,6 @@ export interface PendingDeceNotificationItem {
   createdAt: string;
 }
 
-interface SemanticMatch {
-  document_id: string;
-  title: string;
-  file_name: string;
-  document_type_name: string | null;
-  access_level: string;
-  chunk_text: string;
-  summary?: string | null;
-  author?: string | null;
-  similarity: number;
-}
-
 interface UnifiedPersonSuggestion {
   key: string;
   kind: "representante" | "personal";
@@ -148,14 +130,12 @@ export function SecretariaDispatchWorkspace({
   documents,
   internalStaff,
   registeredRepresentatives = [],
-  aiConfigured,
 }: {
   initialDispatches: DispatchRecord[];
   initialPendingDeceReports?: PendingDeceNotificationItem[];
   documents: DispatchableDocOption[];
   internalStaff: InternalStaffOption[];
   registeredRepresentatives?: RegisteredRepresentativeOption[];
-  aiConfigured: boolean;
 }) {
   const [dispatches, setDispatches] =
     useState<DispatchRecord[]>(initialDispatches);
@@ -188,17 +168,9 @@ export function SecretariaDispatchWorkspace({
     type: "success" | "error";
     text: string;
   } | null>(null);
-  const dispatchFormRef = useRef<HTMLElement | null>(null);
   const [typeFilter, setTypeFilter] = useState<"all" | DispatchRequestType>(
     "all"
   );
-
-  // Buscador semántico + exacto (nombre / cédula)
-  const [searchQuery, setSearchQuery] = useState("");
-  const [submittedQuery, setSubmittedQuery] = useState("");
-  const [searching, setSearching] = useState(false);
-  const [searchError, setSearchError] = useState<string | null>(null);
-  const [matches, setMatches] = useState<SemanticMatch[] | null>(null);
   const [previewDocId, setPreviewDocId] = useState<string | null>(null);
 
   // Formulario de despacho
@@ -287,43 +259,13 @@ export function SecretariaDispatchWorkspace({
     );
   }
 
-  // Enlace inteligente: detecta automáticamente qué representante o docente corresponde al documento elegido
-  function detectPersonForMatch(match: SemanticMatch): UnifiedPersonSuggestion | null {
-    const docText = normalizeText(
-      [
-        match.title,
-        match.file_name,
-        match.author ?? "",
-        match.summary ?? "",
-        match.chunk_text,
-      ].join(" ")
-    );
+  // Enlace inteligente al cambiar de documento en el selector
+  function handleDocumentChange(docId: string) {
+    setSelectedDocId(docId);
+    const chosen = documents.find((d) => d.id === docId);
+    if (!chosen) return;
 
-    // 1. Coincidencia exacta por cédula de estudiante o representante
-    for (const r of registeredRepresentatives) {
-      if (
-        (r.studentIdNumber && docText.includes(r.studentIdNumber)) ||
-        (r.repIdNumber && docText.includes(r.repIdNumber))
-      ) {
-        return (
-          unifiedPeople.find((p) => p.key === `rep-${r.id}`) ?? null
-        );
-      }
-    }
-
-    // 2. Coincidencia exacta por cédula de docente o coordinador (priorizando sobre rector/secretaria firmantes)
-    const nonSignerStaff = internalStaff.filter(
-      (s) => s.role === "docente" || s.role === "coordinador"
-    );
-    for (const s of nonSignerStaff) {
-      if (s.identification && docText.includes(s.identification)) {
-        return (
-          unifiedPeople.find((p) => p.key === `staff-${s.id}`) ?? null
-        );
-      }
-    }
-
-    // 3. Coincidencia por nombre completo (al menos 2 palabras clave del nombre) de estudiante o representante
+    const docText = normalizeText(`${chosen.title} ${chosen.fileName}`);
     const matchesByTokens = (fullName: string) => {
       const words = normalizeText(fullName)
         .split(" ")
@@ -334,91 +276,40 @@ export function SecretariaDispatchWorkspace({
     };
 
     for (const r of registeredRepresentatives) {
-      if (matchesByTokens(r.studentName) || matchesByTokens(r.repName)) {
-        return (
-          unifiedPeople.find((p) => p.key === `rep-${r.id}`) ?? null
-        );
+      if (
+        (r.studentIdNumber && docText.includes(r.studentIdNumber)) ||
+        (r.repIdNumber && docText.includes(r.repIdNumber)) ||
+        matchesByTokens(r.studentName) ||
+        matchesByTokens(r.repName)
+      ) {
+        const person = unifiedPeople.find((p) => p.key === `rep-${r.id}`);
+        if (person) {
+          applyPersonSelection(
+            person,
+            `Enlazado automáticamente con ${person.name} (${person.badgeLabel}).`
+          );
+          return;
+        }
       }
     }
 
-    // 4. Coincidencia por nombre de docente o coordinador
+    const nonSignerStaff = internalStaff.filter(
+      (s) => s.role === "docente" || s.role === "coordinador"
+    );
     for (const s of nonSignerStaff) {
-      if (matchesByTokens(s.fullName)) {
-        return (
-          unifiedPeople.find((p) => p.key === `staff-${s.id}`) ?? null
-        );
+      if (
+        (s.identification && docText.includes(s.identification)) ||
+        matchesByTokens(s.fullName)
+      ) {
+        const person = unifiedPeople.find((p) => p.key === `staff-${s.id}`);
+        if (person) {
+          applyPersonSelection(
+            person,
+            `Enlazado automáticamente con ${person.name} (${person.badgeLabel}).`
+          );
+          return;
+        }
       }
-    }
-
-    // 5. Si el usuario buscó un nombre o cédula concreta en el buscador, usarlo como pista
-    const qNorm = normalizeText(searchQuery);
-    if (qNorm.length >= 3) {
-      const qTokens = qNorm.split(" ").filter((t) => t.length >= 3);
-      if (qTokens.length > 0) {
-        const fromQuery = unifiedPeople.find((p) =>
-          qTokens.every((t) => p.searchBlob.includes(t))
-        );
-        if (fromQuery) return fromQuery;
-      }
-    }
-
-    return null;
-  }
-
-  function handleSelectDocumentForDispatch(match: SemanticMatch) {
-    setSelectedDocId(match.document_id);
-    setDispatchError(null);
-    setDispatchSuccess(null);
-
-    const detected = detectPersonForMatch(match);
-    if (detected) {
-      applyPersonSelection(
-        detected,
-        `Documento enlazado automáticamente con ${detected.name} (${detected.badgeLabel}). Verifica y despacha.`
-      );
-    } else {
-      setAutoLinkedHint(
-        `Documento "${match.title}" seleccionado. Escribe el nombre del solicitante para autocompletar desde el directorio.`
-      );
-    }
-    dispatchFormRef.current?.scrollIntoView({
-      behavior: "smooth",
-      block: "start",
-    });
-  }
-
-  async function handleSemanticSearch(e: FormEvent) {
-    e.preventDefault();
-    const q = searchQuery.trim();
-    if (q.length < 3) {
-      setSearchError(
-        "Escribe al menos 3 caracteres (nombre, cédula o asunto) para localizar el documento."
-      );
-      return;
-    }
-
-    setSearching(true);
-    setSearchError(null);
-    setSubmittedQuery(q);
-    try {
-      const res = await fetch("/api/documents/search", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ query: q, minSimilarity: 0.22, limit: 8 }),
-      });
-      const payload = (await res.json()) as {
-        results?: SemanticMatch[];
-        error?: string;
-      };
-      if (!res.ok) {
-        setSearchError(payload.error || "Error en la búsqueda semántica.");
-      } else {
-        setMatches(payload.results ?? []);
-      }
-    } catch {
-      setSearchError("Error de red al buscar en el repositorio.");
-    } finally {
-      setSearching(false);
     }
   }
 
@@ -1200,182 +1091,8 @@ export function SecretariaDispatchWorkspace({
         </section>
       )}
 
-      {/* 2. Localizar Expediente o Resolución con IA (en cascada, ancho completo) */}
+      {/* 2. Registrar Despacho Oficial (en cascada, ancho completo) */}
       <section className="rounded-3xl border border-ue-border bg-white p-6 shadow-sm">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-ue-crimson text-ue-gold">
-            <Sparkles className="h-4 w-4" />
-          </div>
-          <div>
-            <h3 className="text-base font-bold text-foreground">
-              Localizar Expediente o Resolución con IA
-            </h3>
-            <p className="text-xs text-foreground/60">
-              Busca por nombre de estudiante/docente, cédula o temática
-              (Público, Interno y Confidencial)
-            </p>
-          </div>
-        </div>
-
-          <form onSubmit={handleSemanticSearch} className="mt-4 flex gap-2">
-            <div className="relative flex-1">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ue-gray" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Ej.: Bernal, 0953230844, Ezequiel, certificado laboral..."
-                className="w-full rounded-xl border border-ue-border bg-background py-2.5 pl-9 pr-3 text-xs text-foreground outline-none focus:border-ue-crimson"
-              />
-            </div>
-            <button
-              type="submit"
-              disabled={searching || !aiConfigured}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-ue-crimson px-4 py-2.5 text-xs font-bold text-white hover:bg-ue-crimson-dark disabled:opacity-60"
-            >
-              {searching ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-ue-gold" />
-              ) : (
-                <Search className="h-3.5 w-3.5 text-ue-gold" />
-              )}
-              Buscar
-            </button>
-          </form>
-
-          {searchError && (
-            <p className="mt-3 text-xs font-semibold text-ue-crimson">
-              {searchError}
-            </p>
-          )}
-
-          <div className="mt-4 max-h-[380px] space-y-2.5 overflow-y-auto pr-1">
-            {matches === null ? (
-              <p className="rounded-2xl border border-dashed border-ue-border bg-background/60 p-6 text-center text-xs text-ue-gray">
-                Escribe un nombre, número de cédula o motivo del trámite. Al
-                seleccionar el resultado, el formulario de despacho se enlazará
-                automáticamente con el solicitante y su correo.
-              </p>
-            ) : matches.length === 0 ? (
-              <p className="rounded-2xl border border-dashed border-ue-border bg-background/60 p-6 text-center text-xs text-ue-gray">
-                No se encontraron documentos con esa consulta.
-              </p>
-            ) : (
-              matches.map((m) => {
-                const isSelected = selectedDocId === m.document_id;
-                const activeHighlightQuery = submittedQuery || searchQuery;
-                const excerptInfo = extractBestExcerpt(
-                  m.chunk_text || m.summary || m.title,
-                  activeHighlightQuery,
-                  260
-                );
-                const titleSegments = splitTextWithHighlights(
-                  m.title,
-                  activeHighlightQuery
-                );
-                const excerptSegments = splitTextWithHighlights(
-                  excerptInfo.excerpt,
-                  activeHighlightQuery
-                );
-
-                return (
-                  <div
-                    key={m.document_id}
-                    className={`rounded-2xl border p-3.5 text-xs transition ${
-                      isSelected
-                        ? "border-ue-crimson bg-ue-crimson-soft/25 shadow-xs"
-                        : "border-ue-border bg-background/60"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="rounded-full bg-ue-crimson px-2 py-0.5 font-mono text-[10px] font-bold text-ue-gold">
-                        {Math.round(m.similarity * 100)}% relevancia
-                      </span>
-                      <span className="font-semibold text-ue-crimson">
-                        {m.document_type_name ?? "Documento"}
-                      </span>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => setPreviewDocId(m.document_id)}
-                      className="mt-1.5 block text-left font-bold text-foreground transition hover:text-ue-crimson"
-                    >
-                      {titleSegments.map((seg, idx) =>
-                        seg.highlight ? (
-                          <mark
-                            key={idx}
-                            className="rounded bg-ue-gold/55 px-0.5 text-foreground"
-                          >
-                            {seg.text}
-                          </mark>
-                        ) : (
-                          <span key={idx}>{seg.text}</span>
-                        )
-                      )}
-                    </button>
-
-                    <div className="mt-2 rounded-xl border-l-3 border-ue-gold bg-white/90 px-3 py-2 text-[11px] leading-relaxed text-foreground/80">
-                      &ldquo;
-                      {excerptInfo.hasLeadingEllipsis ? "..." : ""}
-                      {excerptSegments.map((seg, idx) =>
-                        seg.highlight ? (
-                          <mark
-                            key={idx}
-                            className="rounded bg-ue-gold/55 px-0.5 font-semibold text-foreground"
-                          >
-                            {seg.text}
-                          </mark>
-                        ) : (
-                          <span key={idx}>{seg.text}</span>
-                        )
-                      )}
-                      {excerptInfo.hasTrailingEllipsis ? "..." : ""}
-                      &rdquo;
-                    </div>
-
-                    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2.5">
-                        <button
-                          type="button"
-                          onClick={() => setPreviewDocId(m.document_id)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-ue-crimson/30 bg-white px-2.5 py-1 text-[11px] font-bold text-ue-crimson transition hover:bg-ue-crimson-soft/40"
-                        >
-                          <Eye className="h-3 w-3" />
-                          Vista previa
-                        </button>
-                        <a
-                          href={`/api/documents/${m.document_id}/download`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 text-[11px] font-bold text-ue-crimson hover:underline"
-                        >
-                          <Download className="h-3 w-3" />
-                          Descargar
-                        </a>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleSelectDocumentForDispatch(m)}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-ue-crimson px-3 py-1.5 text-[11px] font-bold text-white hover:bg-ue-crimson-dark"
-                      >
-                        <Link2 className="h-3 w-3 text-ue-gold" />
-                        {isSelected
-                          ? "Enlazado para Despacho"
-                          : "Enlazar a Despacho"}
-                      </button>
-                    </div>
-                  </div>
-                );
-              })
-            )}
-          </div>
-      </section>
-
-      {/* 3. Registrar Despacho Oficial (en cascada debajo del localizador, ancho completo) */}
-      <section
-        ref={dispatchFormRef}
-        className="rounded-3xl border border-ue-border bg-white p-6 shadow-sm"
-      >
         <div className="flex items-center gap-2.5">
           <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-ue-gold-soft text-[#7A5900]">
             <Send className="h-4 w-4" />
@@ -1413,22 +1130,34 @@ export function SecretariaDispatchWorkspace({
               <label className="block text-xs font-semibold text-foreground/75">
                 Documento a Despachar *
               </label>
-              <select
-                value={selectedDocId}
-                required
-                onChange={(e) => setSelectedDocId(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-ue-border bg-background px-3 py-2 text-xs font-medium text-foreground outline-none focus:border-ue-crimson"
-              >
-                {documents.length === 0 ? (
-                  <option value="">— No hay documentos en repositorio —</option>
-                ) : (
-                  documents.map((doc) => (
-                    <option key={doc.id} value={doc.id}>
-                      [{doc.categoryName}] {doc.title}
-                    </option>
-                  ))
+              <div className="mt-1 flex flex-wrap items-center gap-2">
+                <select
+                  value={selectedDocId}
+                  required
+                  onChange={(e) => handleDocumentChange(e.target.value)}
+                  className="min-w-0 flex-1 rounded-xl border border-ue-border bg-background px-3 py-2 text-xs font-medium text-foreground outline-none focus:border-ue-crimson"
+                >
+                  {documents.length === 0 ? (
+                    <option value="">— No hay documentos en repositorio —</option>
+                  ) : (
+                    documents.map((doc) => (
+                      <option key={doc.id} value={doc.id}>
+                        [{doc.categoryName}] {doc.title}
+                      </option>
+                    ))
+                  )}
+                </select>
+                {selectedDocId && (
+                  <button
+                    type="button"
+                    onClick={() => setPreviewDocId(selectedDocId)}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-ue-crimson/30 bg-ue-crimson-soft/60 px-3 py-2 text-xs font-bold text-ue-crimson transition hover:bg-ue-crimson hover:text-white"
+                  >
+                    <Eye className="h-3.5 w-3.5" />
+                    Vista previa
+                  </button>
                 )}
-              </select>
+              </div>
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2">
@@ -1798,7 +1527,6 @@ export function SecretariaDispatchWorkspace({
       <DocumentPreviewModal
         key={previewDocId ?? "closed"}
         documentId={previewDocId}
-        highlightQuery={submittedQuery || searchQuery}
         onClose={() => setPreviewDocId(null)}
       />
     </div>
