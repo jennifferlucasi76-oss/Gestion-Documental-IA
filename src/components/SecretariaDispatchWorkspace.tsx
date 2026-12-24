@@ -1,16 +1,20 @@
 "use client";
 
-import { useMemo, useState, type FormEvent } from "react";
+import { useMemo, useRef, useState, type FormEvent } from "react";
 import {
   AlertCircle,
-  Bell,
+  Ban,
   CheckCircle2,
+  ChevronRight,
   Download,
   Eye,
+  FileText,
   GraduationCap,
+  Inbox,
   Link2,
   Loader2,
   Mail,
+  MailOpen,
   Paperclip,
   Search,
   Send,
@@ -158,10 +162,33 @@ export function SecretariaDispatchWorkspace({
   const [pendingDece, setPendingDece] = useState<PendingDeceNotificationItem[]>(
     initialPendingDeceReports
   );
+  const [openedDeceId, setOpenedDeceId] = useState<string | null>(null);
+  const [deceRecipientOverride, setDeceRecipientOverride] = useState<
+    Record<string, string>
+  >({});
+  const [deceNoteOverride, setDeceNoteOverride] = useState<
+    Record<string, string>
+  >({});
+  const [deceExcludedAttachments, setDeceExcludedAttachments] = useState<
+    Record<string, string[]>
+  >({});
   const [dispatchingDeceId, setDispatchingDeceId] = useState<string | null>(
     null
   );
-  const [activeDeceCaseId, setActiveDeceCaseId] = useState<string | null>(null);
+  const [rejectingCaseId, setRejectingCaseId] = useState<string | null>(null);
+  const [rejectionReason, setRejectionReason] = useState("");
+  const [submittingRejectId, setSubmittingRejectId] = useState<string | null>(
+    null
+  );
+  const [confirmDeleteCaseId, setConfirmDeleteCaseId] = useState<string | null>(
+    null
+  );
+  const [deletingDeceId, setDeletingDeceId] = useState<string | null>(null);
+  const [inboxFeedback, setInboxFeedback] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
+  const dispatchFormRef = useRef<HTMLElement | null>(null);
   const [typeFilter, setTypeFilter] = useState<"all" | DispatchRequestType>(
     "all"
   );
@@ -354,6 +381,10 @@ export function SecretariaDispatchWorkspace({
         `Documento "${match.title}" seleccionado. Escribe el nombre del solicitante para autocompletar desde el directorio.`
       );
     }
+    dispatchFormRef.current?.scrollIntoView({
+      behavior: "smooth",
+      block: "start",
+    });
   }
 
   async function handleSemanticSearch(e: FormEvent) {
@@ -409,7 +440,6 @@ export function SecretariaDispatchWorkspace({
           deliveryChannel,
           recipientEmail: deliveryChannel === "correo" ? recipientEmail : "",
           notes,
-          deceCaseId: activeDeceCaseId,
         }),
       });
       const payload = (await res.json()) as {
@@ -424,12 +454,6 @@ export function SecretariaDispatchWorkspace({
         );
       } else {
         setDispatches((prev) => [payload.dispatch!, ...prev]);
-        if (activeDeceCaseId) {
-          setPendingDece((prev) =>
-            prev.filter((item) => item.caseId !== activeDeceCaseId)
-          );
-          setActiveDeceCaseId(null);
-        }
         setRequesterName("");
         setRequesterEntity("");
         setRecipientEmail("");
@@ -463,18 +487,41 @@ export function SecretariaDispatchWorkspace({
     }
   }
 
+  function toggleDeceAttachment(caseId: string, docId: string) {
+    setDeceExcludedAttachments((prev) => {
+      const current = prev[caseId] ?? [];
+      const next = current.includes(docId)
+        ? current.filter((id) => id !== docId)
+        : [...current, docId];
+      return { ...prev, [caseId]: next };
+    });
+  }
+
   async function handleQuickDispatchDece(item: PendingDeceNotificationItem) {
-    if (!item.repEmail || !item.repName) {
-      handleLoadDeceIntoForm(item);
-      setDispatchError(
-        `No se encontró correo registrado para el representante de ${item.studentName}. Completa el correo en el formulario de despacho para enviarlo.`
-      );
+    const targetEmail = (
+      deceRecipientOverride[item.caseId] ??
+      item.repEmail ??
+      ""
+    ).trim();
+    const targetName =
+      item.repName?.trim() || `Representante Legal de ${item.studentName}`;
+
+    if (!targetEmail || !targetEmail.includes("@")) {
+      setInboxFeedback({
+        type: "error",
+        text: `Ingresa un correo electrónico válido del representante de ${item.studentName} antes de despachar.`,
+      });
       return;
     }
 
+    const excluded = new Set(deceExcludedAttachments[item.caseId] ?? []);
+    const activeExtras = (item.attachedDocuments ?? []).filter(
+      (a) => !excluded.has(a.id)
+    );
+    const customNote = (deceNoteOverride[item.caseId] ?? "").trim();
+
     setDispatchingDeceId(item.caseId);
-    setDispatchError(null);
-    setDispatchSuccess(null);
+    setInboxFeedback(null);
 
     try {
       const res = await fetch("/api/secretaria/dispatch", {
@@ -482,14 +529,16 @@ export function SecretariaDispatchWorkspace({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           documentId: item.reportDocumentId,
-          extraDocumentIds: (item.attachedDocuments ?? []).map((a) => a.id),
+          extraDocumentIds: activeExtras.map((a) => a.id),
           deceCaseId: item.caseId,
           requestType: "externa",
-          requesterName: item.repName,
+          requesterName: targetName,
           requesterEntity: `Representante Legal • ${item.gradeCourse}`,
           deliveryChannel: "correo",
-          recipientEmail: item.repEmail,
-          notes: `Notificación oficial DECE (${item.categoryLabel}) emitida por ${item.docenteName} sobre el estudiante ${item.studentName} (${item.gradeCourse}).`,
+          recipientEmail: targetEmail,
+          notes:
+            customNote ||
+            `Notificación oficial DECE (${item.categoryLabel}) emitida por ${item.docenteName} sobre el estudiante ${item.studentName} (${item.gradeCourse}).`,
         }),
       });
       const payload = (await res.json()) as {
@@ -498,47 +547,126 @@ export function SecretariaDispatchWorkspace({
         error?: string;
       };
       if (!res.ok || !payload.dispatch) {
-        setDispatchError(
-          payload.error ||
-            "No se pudo enviar el reporte DECE al representante."
-        );
+        setInboxFeedback({
+          type: "error",
+          text:
+            payload.error ||
+            "No se pudo enviar el reporte DECE al representante.",
+        });
       } else {
         setDispatches((prev) => [payload.dispatch!, ...prev]);
         setPendingDece((prev) =>
           prev.filter((entry) => entry.caseId !== item.caseId)
         );
-        setDispatchSuccess(
-          `Reporte DECE despachado (${payload.dispatch.code}) y enviado por correo con PDF oficial${
-            item.attachedDocuments.length > 0
-              ? ` + ${item.attachedDocuments.length} respaldo(s) adjunto(s)`
+        setOpenedDeceId((prev) => (prev === item.caseId ? null : prev));
+        setInboxFeedback({
+          type: "success",
+          text: `Reporte despachado (${payload.dispatch.code}) y enviado a ${targetName} (${targetEmail}) con el PDF oficial${
+            activeExtras.length > 0
+              ? ` + ${activeExtras.length} respaldo(s) adjunto(s)`
               : " adjunto"
-          } a ${item.repName} (${item.repEmail}).`
-        );
+          }.`,
+        });
       }
     } catch {
-      setDispatchError(
-        "Error de conexión al intentar enviar el reporte DECE al representante."
-      );
+      setInboxFeedback({
+        type: "error",
+        text: "Error de conexión al intentar enviar el reporte DECE al representante.",
+      });
     } finally {
       setDispatchingDeceId(null);
     }
   }
 
-  function handleLoadDeceIntoForm(item: PendingDeceNotificationItem) {
-    setActiveDeceCaseId(item.caseId);
-    setSelectedDocId(item.reportDocumentId);
-    setRequestType("externa");
-    setDeliveryChannel("correo");
-    setRequesterName(item.repName ?? "");
-    setRequesterEntity(`Representante Legal • ${item.gradeCourse}`);
-    setRecipientEmail(item.repEmail ?? "");
-    setNotes(
-      `Reporte DECE (${item.categoryLabel}) emitido por ${item.docenteName} sobre ${item.studentName} (${item.gradeCourse}): ${item.summary.slice(0, 200)}`
-    );
-    setAutoLinkedHint(
-      `Cargado reporte docente DECE (${item.studentCode}) de ${item.docenteName} para ${item.studentName}.`
-    );
+  async function handleRejectDece(item: PendingDeceNotificationItem) {
+    const cleanReason = rejectionReason.trim();
+    if (cleanReason.length < 5) {
+      setInboxFeedback({
+        type: "error",
+        text: "Escribe brevemente el motivo del rechazo para notificar al docente (mín. 5 caracteres).",
+      });
+      return;
+    }
+
+    setSubmittingRejectId(item.caseId);
+    setInboxFeedback(null);
+    try {
+      const res = await fetch("/api/docente/dece", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: item.caseId,
+          action: "reject_secretaria",
+          rejectionReason: cleanReason,
+        }),
+      });
+      const payload = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok || !payload.ok) {
+        setInboxFeedback({
+          type: "error",
+          text: payload.error || "No se pudo rechazar el reporte.",
+        });
+      } else {
+        setPendingDece((prev) =>
+          prev.filter((entry) => entry.caseId !== item.caseId)
+        );
+        setOpenedDeceId((prev) => (prev === item.caseId ? null : prev));
+        setRejectingCaseId(null);
+        setRejectionReason("");
+        setInboxFeedback({
+          type: "success",
+          text: `Reporte de ${item.studentName} rechazado y devuelto al docente ${item.docenteName} con el motivo indicado.`,
+        });
+      }
+    } catch {
+      setInboxFeedback({
+        type: "error",
+        text: "Error de red al rechazar el reporte.",
+      });
+    } finally {
+      setSubmittingRejectId(null);
+    }
   }
+
+  async function handleDeleteDece(item: PendingDeceNotificationItem) {
+    setDeletingDeceId(item.caseId);
+    setInboxFeedback(null);
+    try {
+      const res = await fetch(
+        `/api/docente/dece?id=${encodeURIComponent(item.caseId)}`,
+        { method: "DELETE" }
+      );
+      const payload = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok || !payload.ok) {
+        setInboxFeedback({
+          type: "error",
+          text: payload.error || "No se pudo eliminar el reporte.",
+        });
+      } else {
+        setPendingDece((prev) =>
+          prev.filter((entry) => entry.caseId !== item.caseId)
+        );
+        setOpenedDeceId((prev) => (prev === item.caseId ? null : prev));
+        setConfirmDeleteCaseId(null);
+        setInboxFeedback({
+          type: "success",
+          text: `Reporte de ${item.studentName} (${item.studentCode}) eliminado correctamente de la bandeja y del repositorio.`,
+        });
+      }
+    } catch {
+      setInboxFeedback({
+        type: "error",
+        text: "Error de red al eliminar el reporte.",
+      });
+    } finally {
+      setDeletingDeceId(null);
+    }
+  }
+
+  const openedDeceItem = useMemo(
+    () => pendingDece.find((i) => i.caseId === openedDeceId) ?? null,
+    [pendingDece, openedDeceId]
+  );
 
   const filteredDispatches =
     typeFilter === "all"
@@ -576,184 +704,518 @@ export function SecretariaDispatchWorkspace({
         </div>
       </section>
 
-      {/* Bandeja de Notificaciones de Reportes Docentes (DECE) Pendientes */}
-      {pendingDece.length > 0 && (
-        <section className="rounded-3xl border-2 border-ue-crimson/30 bg-gradient-to-br from-[#FFF8F8] via-white to-[#FFFDF4] p-6 shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-ue-border pb-3.5">
+      {/* 1. Bandeja de Entrada estilo Correo Electrónico: Reportes Docentes (DECE) */}
+      {(pendingDece.length > 0 || inboxFeedback) && (
+        <section className="overflow-hidden rounded-3xl border-2 border-ue-crimson/25 bg-white shadow-sm">
+          {/* Cabecera de la bandeja */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-ue-border bg-gradient-to-r from-[#FFF8F8] via-white to-[#FFFDF4] px-6 py-4">
             <div className="flex items-center gap-3">
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-ue-crimson text-ue-gold shadow-xs">
-                <Bell className="h-5 w-5" />
+                <Inbox className="h-5 w-5" />
               </span>
               <div>
                 <div className="flex flex-wrap items-center gap-2">
                   <h3 className="text-base font-bold text-ue-crimson-deep">
-                    Notificaciones de Reportes Docentes (DECE) Pendientes
+                    Bandeja de Reportes Docentes (DECE)
                   </h3>
                   <span className="rounded-full bg-ue-crimson px-2.5 py-0.5 text-[11px] font-bold text-ue-gold">
-                    {pendingDece.length} pendiente(s)
+                    {pendingDece.length}{" "}
+                    {pendingDece.length === 1 ? "nuevo" : "nuevos"}
                   </span>
                 </div>
-                <p className="mt-0.5 text-xs text-foreground/70">
-                  Reportes oficiales PDF enviados por docentes para que
-                  Secretaría notifique por correo al representante legal bajo
-                  control LOPDP.
+                <p className="mt-0.5 text-xs text-foreground/65">
+                  Haz clic en cualquier mensaje para abrir el detalle, revisar el
+                  PDF y adjuntos, despacharlo al representante, rechazarlo o
+                  eliminarlo.
                 </p>
               </div>
             </div>
           </div>
 
-          <div className="mt-4 max-h-[340px] space-y-3 overflow-y-auto pr-1">
-            {pendingDece.map((item) => {
-              const isHigh = item.priority === "alta";
-              const isSending = dispatchingDeceId === item.caseId;
-              return (
-                <article
-                  key={item.caseId}
-                  className="rounded-2xl border border-ue-border bg-white p-4 shadow-2xs"
-                >
-                  <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-start">
-                    <div className="min-w-0 flex-1 space-y-1.5">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-mono text-[11px] font-bold text-ue-crimson">
-                          {item.studentCode}
-                        </span>
+          {/* Aviso de acción en bandeja */}
+          {inboxFeedback && (
+            <div
+              className={`mx-6 mt-4 flex items-start justify-between gap-2 rounded-xl border p-3 text-xs ${
+                inboxFeedback.type === "success"
+                  ? "border-emerald-600/25 bg-emerald-50 text-emerald-800"
+                  : "border-ue-crimson/30 bg-ue-crimson-soft/60 text-ue-crimson-deep"
+              }`}
+            >
+              <div className="flex items-start gap-2">
+                {inboxFeedback.type === "success" ? (
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                ) : (
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-ue-crimson" />
+                )}
+                <span>{inboxFeedback.text}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInboxFeedback(null)}
+                className="rounded p-0.5 opacity-70 hover:opacity-100"
+                aria-label="Cerrar mensaje"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+
+          {/* Lista compacta estilo correo electrónico */}
+          {pendingDece.length > 0 && (
+            <div className="divide-y divide-ue-border/70">
+              <div className="max-h-[260px] divide-y divide-ue-border/70 overflow-y-auto">
+                {pendingDece.map((item) => {
+                  const isOpen = openedDeceId === item.caseId;
+                  const isHigh = item.priority === "alta";
+                  const totalAttach = 1 + (item.attachedDocuments?.length ?? 0);
+                  return (
+                    <button
+                      key={item.caseId}
+                      type="button"
+                      onClick={() => {
+                        setOpenedDeceId(isOpen ? null : item.caseId);
+                        setRejectingCaseId(null);
+                        setConfirmDeleteCaseId(null);
+                      }}
+                      className={`flex w-full flex-col gap-2 px-6 py-3.5 text-left transition sm:flex-row sm:items-center sm:justify-between ${
+                        isOpen
+                          ? "bg-ue-crimson-soft/35"
+                          : "bg-white hover:bg-background/80"
+                      }`}
+                    >
+                      <div className="flex min-w-0 flex-1 items-center gap-3">
                         <span
-                          className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${
-                            isHigh
-                              ? "border-ue-crimson/30 bg-ue-crimson-soft text-ue-crimson"
-                              : "border-ue-gold-dark/30 bg-ue-gold-soft text-[#7A5900]"
+                          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${
+                            isOpen
+                              ? "bg-ue-crimson text-ue-gold"
+                              : "bg-ue-crimson-soft text-ue-crimson"
                           }`}
                         >
-                          Prioridad {item.priority.toUpperCase()}
+                          {isOpen ? (
+                            <MailOpen className="h-4 w-4" />
+                          ) : (
+                            <Mail className="h-4 w-4" />
+                          )}
                         </span>
-                        <span className="rounded-full border border-ue-border bg-background px-2 py-0.5 text-[10px] font-semibold text-foreground/80">
-                          {item.categoryLabel}
-                        </span>
-                        <span className="text-[11px] text-ue-gray">
-                          • {formatDate(item.createdAt)}
-                        </span>
+
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span
+                              className={`h-2 w-2 shrink-0 rounded-full ${
+                                isHigh ? "bg-ue-crimson" : "bg-ue-gold-dark"
+                              }`}
+                              title={`Prioridad ${item.priority}`}
+                            />
+                            <span className="truncate text-xs font-bold text-foreground">
+                              {item.docenteName}
+                            </span>
+                            <span className="font-mono text-[10px] font-bold text-ue-crimson">
+                              {item.studentCode}
+                            </span>
+                            <span
+                              className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                                isHigh
+                                  ? "border-ue-crimson/30 bg-ue-crimson-soft text-ue-crimson"
+                                  : "border-ue-gold-dark/30 bg-ue-gold-soft text-[#7A5900]"
+                              }`}
+                            >
+                              {item.priority.toUpperCase()}
+                            </span>
+                          </div>
+
+                          <p className="mt-0.5 truncate text-xs text-foreground/85">
+                            <strong className="font-semibold text-foreground">
+                              {item.categoryLabel} — {item.studentName}
+                            </strong>{" "}
+                            <span className="text-ue-gray">
+                              ({item.gradeCourse}) — {item.summary}
+                            </span>
+                          </p>
+                        </div>
                       </div>
 
-                      <p className="text-sm font-bold text-foreground">
-                        Estudiante: {item.studentName}{" "}
-                        <span className="font-normal text-ue-gray">
-                          • {item.gradeCourse}
+                      <div className="flex shrink-0 items-center gap-3 pl-11 sm:pl-0">
+                        <span className="inline-flex items-center gap-1 rounded-full border border-ue-border bg-background px-2 py-0.5 text-[10px] font-semibold text-foreground/75">
+                          <Paperclip className="h-3 w-3 text-ue-crimson" />
+                          {totalAttach} PDF
                         </span>
-                      </p>
+                        <span className="whitespace-nowrap font-mono text-[11px] text-ue-gray">
+                          {formatDate(item.createdAt)}
+                        </span>
+                        <span className="inline-flex items-center gap-0.5 text-xs font-bold text-ue-crimson">
+                          {isOpen ? "Abierto" : "Abrir"}
+                          <ChevronRight
+                            className={`h-4 w-4 transition-transform ${
+                              isOpen ? "rotate-90" : ""
+                            }`}
+                          />
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
 
-                      <p className="text-xs text-foreground/75">
-                        <strong>Reportado por Docente:</strong>{" "}
-                        {item.docenteName}
-                      </p>
+              {/* Panel lector tipo correo abierto */}
+              {openedDeceItem && (
+                <div className="bg-[#FDFBF9] p-6">
+                  {(() => {
+                    const item = openedDeceItem;
+                    const isSending = dispatchingDeceId === item.caseId;
+                    const isRejectingOpen = rejectingCaseId === item.caseId;
+                    const isSubmittingReject =
+                      submittingRejectId === item.caseId;
+                    const isConfirmDelete = confirmDeleteCaseId === item.caseId;
+                    const isDeleting = deletingDeceId === item.caseId;
+                    const excludedSet = new Set(
+                      deceExcludedAttachments[item.caseId] ?? []
+                    );
+                    const activeExtraCount = item.attachedDocuments.filter(
+                      (a) => !excludedSet.has(a.id)
+                    ).length;
+                    const currentEmail =
+                      deceRecipientOverride[item.caseId] ?? item.repEmail ?? "";
+                    const currentNote = deceNoteOverride[item.caseId] ?? "";
 
-                      <p className="rounded-xl bg-background/70 p-2.5 text-xs leading-relaxed text-foreground/85">
-                        {item.summary}
-                      </p>
-
-                      {item.attachedDocuments.length > 0 && (
-                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                          <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-ue-crimson">
-                            <Paperclip className="h-3 w-3" />
-                            Respaldos adjuntos ({item.attachedDocuments.length}):
-                          </span>
-                          {item.attachedDocuments.map((att) => (
-                            <button
-                              key={att.id}
-                              type="button"
-                              onClick={() => setPreviewDocId(att.id)}
-                              className="inline-flex items-center gap-1 rounded-full border border-ue-crimson/25 bg-ue-crimson-soft/45 px-2.5 py-0.5 text-[11px] font-semibold text-ue-crimson-deep hover:bg-ue-crimson hover:text-white"
-                            >
-                              <Eye className="h-3 w-3" />
-                              <span className="max-w-[220px] truncate">
-                                {att.title}
+                    return (
+                      <div className="rounded-2xl border border-ue-crimson/20 bg-white p-5 shadow-xs space-y-4">
+                        {/* Encabezado del correo abierto */}
+                        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-ue-border pb-4">
+                          <div className="space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="rounded-full bg-ue-crimson px-2.5 py-0.5 font-mono text-[10px] font-bold text-ue-gold">
+                                {item.studentCode}
                               </span>
-                            </button>
-                          ))}
+                              <span className="rounded-full border border-ue-border bg-background px-2.5 py-0.5 text-[10px] font-semibold text-foreground/80">
+                                {item.categoryLabel}
+                              </span>
+                              <span className="text-[11px] text-ue-gray">
+                                Recibido: {formatDate(item.createdAt)}
+                              </span>
+                            </div>
+                            <h4 className="text-base font-bold text-foreground">
+                              Reporte de Seguimiento — {item.studentName} (
+                              {item.gradeCourse})
+                            </h4>
+                            <p className="text-xs text-foreground/75">
+                              <strong>De (Docente):</strong> {item.docenteName}
+                            </p>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => setOpenedDeceId(null)}
+                            className="inline-flex items-center gap-1 rounded-xl border border-ue-border px-2.5 py-1.5 text-xs font-semibold text-ue-gray hover:border-ue-crimson hover:text-ue-crimson"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                            Cerrar vista
+                          </button>
                         </div>
-                      )}
 
-                      {item.repName ? (
-                        <p className="flex flex-wrap items-center gap-1.5 text-xs text-emerald-800">
-                          <Mail className="h-3.5 w-3.5 text-emerald-600" />
-                          <strong>Representante Legal:</strong> {item.repName}
-                          {item.repIdNumber ? ` (CI ${item.repIdNumber})` : ""}
-                          {" • "}
-                          <span className="font-mono font-semibold">
-                            {item.repEmail || "Sin correo"}
-                          </span>
-                        </p>
-                      ) : (
-                        <p className="text-xs font-medium text-amber-800">
-                          Representante no vinculado automáticamente — usa
-                          &laquo;Cargar en formulario&raquo; para ingresar el
-                          correo destino.
-                        </p>
-                      )}
-                    </div>
+                        {/* Cuerpo del mensaje docente */}
+                        <div className="space-y-2.5">
+                          <div className="rounded-xl border border-ue-border/80 bg-background/60 p-3.5 text-xs leading-relaxed text-foreground/90">
+                            <p className="mb-1 text-[10px] font-bold uppercase tracking-wider text-ue-crimson">
+                              Observación del Docente
+                            </p>
+                            {item.summary}
+                          </div>
 
-                    <div className="flex shrink-0 flex-wrap items-center gap-2 lg:flex-col lg:items-stretch">
-                      {item.reportDocumentId && (
-                        <button
-                          type="button"
-                          onClick={() => setPreviewDocId(item.reportDocumentId)}
-                          className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-ue-crimson/30 bg-ue-crimson-soft/60 px-3 py-2 text-xs font-bold text-ue-crimson transition hover:bg-ue-crimson hover:text-white"
-                        >
-                          <Eye className="h-3.5 w-3.5" />
-                          Vista previa PDF
-                        </button>
-                      )}
+                          {item.recommendations && (
+                            <div className="rounded-xl border border-ue-border/60 bg-white p-3 text-xs leading-relaxed text-foreground/80">
+                              <p className="mb-1 text-[10px] font-bold uppercase tracking-wider text-ue-gray">
+                                Acciones Pedagógicas / Recomendaciones
+                              </p>
+                              {item.recommendations}
+                            </div>
+                          )}
+                        </div>
 
-                      <button
-                        type="button"
-                        disabled={isSending}
-                        onClick={() => void handleQuickDispatchDece(item)}
-                        className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-ue-crimson px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-ue-crimson-dark disabled:opacity-60"
-                      >
-                        {isSending ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin text-ue-gold" />
-                        ) : (
-                          <Send className="h-3.5 w-3.5 text-ue-gold" />
+                        {/* Bloque de archivos adjuntos que saldrán en el correo */}
+                        <div className="rounded-2xl border border-ue-border bg-background/50 p-4 space-y-2.5">
+                          <p className="flex items-center gap-1.5 text-xs font-bold text-foreground">
+                            <Paperclip className="h-3.5 w-3.5 text-ue-crimson" />
+                            Archivos adjuntos para el representante (
+                            {1 + activeExtraCount} archivo(s) verificados con
+                            SHA-256)
+                          </p>
+
+                          <div className="grid gap-2 sm:grid-cols-2">
+                            {/* PDF oficial principal (siempre incluido) */}
+                            {item.reportDocumentId && (
+                              <div className="flex items-center justify-between gap-2 rounded-xl border border-ue-crimson/30 bg-white px-3 py-2.5">
+                                <div className="flex min-w-0 items-center gap-2">
+                                  <FileText className="h-4 w-4 shrink-0 text-ue-crimson" />
+                                  <div className="min-w-0">
+                                    <p className="truncate text-xs font-bold text-foreground">
+                                      PDF Oficial del Reporte DECE
+                                    </p>
+                                    <p className="truncate font-mono text-[10px] text-ue-gray">
+                                      {item.reportFileName}
+                                    </p>
+                                  </div>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setPreviewDocId(item.reportDocumentId)
+                                  }
+                                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-ue-crimson/30 bg-ue-crimson-soft/60 px-2.5 py-1 text-[11px] font-bold text-ue-crimson hover:bg-ue-crimson hover:text-white"
+                                >
+                                  <Eye className="h-3 w-3" />
+                                  Ver PDF
+                                </button>
+                              </div>
+                            )}
+
+                            {/* Respaldos vinculados (libretas, reportes, asistencia) */}
+                            {item.attachedDocuments.map((att) => {
+                              const included = !excludedSet.has(att.id);
+                              return (
+                                <div
+                                  key={att.id}
+                                  className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 transition ${
+                                    included
+                                      ? "border-emerald-600/30 bg-white"
+                                      : "border-ue-border bg-background/60 opacity-60"
+                                  }`}
+                                >
+                                  <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
+                                    <input
+                                      type="checkbox"
+                                      checked={included}
+                                      onChange={() =>
+                                        toggleDeceAttachment(
+                                          item.caseId,
+                                          att.id
+                                        )
+                                      }
+                                      className="h-3.5 w-3.5 shrink-0 accent-ue-crimson"
+                                    />
+                                    <div className="min-w-0">
+                                      <p className="truncate text-xs font-semibold text-foreground">
+                                        {att.title}
+                                      </p>
+                                      <p className="truncate font-mono text-[10px] text-ue-gray">
+                                        {att.fileName}
+                                      </p>
+                                    </div>
+                                  </label>
+                                  <button
+                                    type="button"
+                                    onClick={() => setPreviewDocId(att.id)}
+                                    className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-ue-border bg-white px-2 py-1 text-[11px] font-bold text-ue-crimson hover:border-ue-crimson"
+                                  >
+                                    <Eye className="h-3 w-3" />
+                                    Ver
+                                  </button>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        {/* Destinatario (Representante Legal) editable por si Secretaría necesita ajustar correo o nota */}
+                        <div className="grid gap-3 rounded-2xl border border-emerald-600/20 bg-emerald-50/40 p-4 sm:grid-cols-2">
+                          <div>
+                            <label className="block text-[11px] font-bold text-emerald-900">
+                              Para (Representante Legal):{" "}
+                              <span className="font-semibold">
+                                {item.repName || "No registrado en padrón"}
+                                {item.repIdNumber
+                                  ? ` • CI ${item.repIdNumber}`
+                                  : ""}
+                              </span>
+                            </label>
+                            <div className="relative mt-1.5">
+                              <Mail className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-emerald-700" />
+                              <input
+                                type="email"
+                                value={currentEmail}
+                                onChange={(e) =>
+                                  setDeceRecipientOverride((prev) => ({
+                                    ...prev,
+                                    [item.caseId]: e.target.value,
+                                  }))
+                                }
+                                placeholder="correo.representante@ejemplo.com"
+                                className="w-full rounded-xl border border-emerald-600/30 bg-white py-2 pl-9 pr-3 font-mono text-xs text-foreground outline-none focus:border-ue-crimson"
+                              />
+                            </div>
+                          </div>
+
+                          <div>
+                            <label className="block text-[11px] font-bold text-emerald-900">
+                              Mensaje adicional de Secretaría (opcional)
+                            </label>
+                            <input
+                              type="text"
+                              value={currentNote}
+                              onChange={(e) =>
+                                setDeceNoteOverride((prev) => ({
+                                  ...prev,
+                                  [item.caseId]: e.target.value,
+                                }))
+                              }
+                              placeholder="Ej.: Se convoca a reunión presencial el viernes 08h00..."
+                              className="mt-1.5 w-full rounded-xl border border-emerald-600/30 bg-white px-3 py-2 text-xs text-foreground outline-none focus:border-ue-crimson"
+                            />
+                          </div>
+                        </div>
+
+                        {/* Panel inline para Rechazar / Devolver al docente */}
+                        {isRejectingOpen && (
+                          <div className="rounded-2xl border border-amber-400/50 bg-amber-50/70 p-4 space-y-2.5">
+                            <p className="text-xs font-bold text-amber-900">
+                              Motivo del rechazo / devolución al docente{" "}
+                              {item.docenteName}:
+                            </p>
+                            <textarea
+                              rows={2}
+                              value={rejectionReason}
+                              onChange={(e) =>
+                                setRejectionReason(e.target.value)
+                              }
+                              placeholder="Ej.: Falta adjuntar la libreta firmada del trimestre o corregir datos del curso..."
+                              className="w-full rounded-xl border border-amber-400/60 bg-white px-3 py-2 text-xs text-foreground outline-none focus:border-ue-crimson"
+                            />
+                            <div className="flex flex-wrap justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setRejectingCaseId(null);
+                                  setRejectionReason("");
+                                }}
+                                className="rounded-xl border border-ue-border bg-white px-3 py-1.5 text-xs font-semibold text-foreground/75 hover:bg-background"
+                              >
+                                Cancelar
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isSubmittingReject}
+                                onClick={() => void handleRejectDece(item)}
+                                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-amber-700 disabled:opacity-60"
+                              >
+                                {isSubmittingReject ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <Ban className="h-3.5 w-3.5" />
+                                )}
+                                Confirmar Rechazo
+                              </button>
+                            </div>
+                          </div>
                         )}
-                        {isSending
-                          ? "Enviando..."
-                          : "Despachar al Representante"}
-                      </button>
 
-                      <button
-                        type="button"
-                        onClick={() => handleLoadDeceIntoForm(item)}
-                        className="inline-flex items-center justify-center gap-1 rounded-xl border border-ue-border bg-white px-3 py-1.5 text-[11px] font-semibold text-foreground/75 transition hover:border-ue-crimson hover:text-ue-crimson"
-                      >
-                        <Link2 className="h-3 w-3" />
-                        Cargar en formulario
-                      </button>
-                    </div>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
+                        {/* Panel inline de confirmación de eliminación */}
+                        {isConfirmDelete && (
+                          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-ue-crimson/35 bg-ue-crimson-soft/50 p-3.5 text-xs text-ue-crimson-deep">
+                            <span>
+                              ¿Seguro que deseas <strong>eliminar</strong> este
+                              reporte de la bandeja y borrar su PDF borrador?
+                              Esta acción quedará registrada en auditoría.
+                            </span>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteCaseId(null)}
+                                className="rounded-xl border border-ue-border bg-white px-3 py-1.5 text-xs font-semibold text-foreground/75"
+                              >
+                                Cancelar
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isDeleting}
+                                onClick={() => void handleDeleteDece(item)}
+                                className="inline-flex items-center gap-1.5 rounded-xl bg-ue-crimson px-3.5 py-1.5 text-xs font-bold text-white hover:bg-ue-crimson-dark disabled:opacity-60"
+                              >
+                                {isDeleting ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                )}
+                                Sí, Eliminar
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Barra de acciones principales del correo abierto */}
+                        <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-ue-border pt-3.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRejectingCaseId(
+                                  isRejectingOpen ? null : item.caseId
+                                );
+                                setConfirmDeleteCaseId(null);
+                              }}
+                              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-50 px-3.5 py-2 text-xs font-bold text-amber-800 transition hover:bg-amber-100"
+                            >
+                              <Ban className="h-3.5 w-3.5" />
+                              Rechazar / Devolver
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setConfirmDeleteCaseId(
+                                  isConfirmDelete ? null : item.caseId
+                                );
+                                setRejectingCaseId(null);
+                              }}
+                              className="inline-flex items-center gap-1.5 rounded-xl border border-ue-crimson/30 bg-white px-3.5 py-2 text-xs font-bold text-ue-crimson transition hover:bg-ue-crimson-soft/50"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              Eliminar
+                            </button>
+                          </div>
+
+                          <button
+                            type="button"
+                            disabled={isSending}
+                            onClick={() => void handleQuickDispatchDece(item)}
+                            className="inline-flex items-center justify-center gap-2 rounded-xl bg-ue-crimson px-5 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-ue-crimson-dark disabled:opacity-60"
+                          >
+                            {isSending ? (
+                              <Loader2 className="h-4 w-4 animate-spin text-ue-gold" />
+                            ) : (
+                              <Send className="h-4 w-4 text-ue-gold" />
+                            )}
+                            {isSending
+                              ? "Verificando SHA-256 y enviando..."
+                              : `Despachar al Representante (${1 + activeExtraCount} adjunto${
+                                  activeExtraCount > 0 ? "s" : ""
+                                })`}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })()}
+                </div>
+              )}
+            </div>
+          )}
         </section>
       )}
 
-      {/* Grid Principal: Buscador Híbrido IA + Formulario de Despacho */}
-      <section className="grid gap-5 lg:grid-cols-12">
-        {/* Localizador Semántico + Exacto */}
-        <div className="rounded-3xl border border-ue-border bg-white p-6 shadow-sm lg:col-span-6">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-ue-crimson text-ue-gold">
-              <Sparkles className="h-4 w-4" />
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-foreground">
-                Localizar Expediente o Resolución con IA
-              </h3>
-              <p className="text-xs text-foreground/60">
-                Busca por nombre de estudiante/docente, cédula o temática
-                (Público, Interno y Confidencial)
-              </p>
-            </div>
+      {/* 2. Localizar Expediente o Resolución con IA (en cascada, ancho completo) */}
+      <section className="rounded-3xl border border-ue-border bg-white p-6 shadow-sm">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-ue-crimson text-ue-gold">
+            <Sparkles className="h-4 w-4" />
           </div>
+          <div>
+            <h3 className="text-base font-bold text-foreground">
+              Localizar Expediente o Resolución con IA
+            </h3>
+            <p className="text-xs text-foreground/60">
+              Busca por nombre de estudiante/docente, cédula o temática
+              (Público, Interno y Confidencial)
+            </p>
+          </div>
+        </div>
 
           <form onSubmit={handleSemanticSearch} className="mt-4 flex gap-2">
             <div className="relative flex-1">
@@ -907,23 +1369,27 @@ export function SecretariaDispatchWorkspace({
               })
             )}
           </div>
-        </div>
+      </section>
 
-        {/* Formulario de Registro de Despacho */}
-        <div className="rounded-3xl border border-ue-border bg-white p-6 shadow-sm lg:col-span-6">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-ue-gold-soft text-[#7A5900]">
-              <Send className="h-4 w-4" />
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-foreground">
-                Registrar Despacho Oficial
-              </h3>
-              <p className="text-xs text-foreground/60">
-                Emite código de trámite trazable y envía el documento adjunto
-              </p>
-            </div>
+      {/* 3. Registrar Despacho Oficial (en cascada debajo del localizador, ancho completo) */}
+      <section
+        ref={dispatchFormRef}
+        className="rounded-3xl border border-ue-border bg-white p-6 shadow-sm"
+      >
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-ue-gold-soft text-[#7A5900]">
+            <Send className="h-4 w-4" />
           </div>
+          <div>
+            <h3 className="text-base font-bold text-foreground">
+              Registrar Despacho Oficial
+            </h3>
+            <p className="text-xs text-foreground/60">
+              Emite código de trámite trazable y envía el documento adjunto con
+              verificación SHA-256
+            </p>
+          </div>
+        </div>
 
           {autoLinkedHint && (
             <div className="mt-3 flex items-start justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/90 px-3 py-2 text-[11px] font-medium text-emerald-900">
@@ -1191,7 +1657,6 @@ export function SecretariaDispatchWorkspace({
                   : "Registrar Despacho Oficial"}
             </button>
           </form>
-        </div>
       </section>
 
       {/* Historial de Despachos */}

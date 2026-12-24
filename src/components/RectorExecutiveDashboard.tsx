@@ -51,7 +51,7 @@ export interface RectorDeceAlertItem {
   categoryLabel: string;
   priority: "baja" | "media" | "alta";
   summary: string;
-  dispatchStatus: "no_aplica" | "pendiente" | "notificado";
+  dispatchStatus: "no_aplica" | "pendiente" | "notificado" | "rechazado";
   dispatchCode: string | null;
   reportDocumentId: string | null;
   createdAt: string;
@@ -271,6 +271,10 @@ export function RectorExecutiveDashboard({
                         <CheckCircle2 className="h-3 w-3" />
                         Notificado al representante
                         {al.dispatchCode ? ` (${al.dispatchCode})` : ""}
+                      </span>
+                    ) : al.dispatchStatus === "rechazado" ? (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-ue-crimson/35 bg-ue-crimson-soft px-2 py-0.5 text-[10px] font-bold text-ue-crimson">
+                        Rechazado / Devuelto por Secretaría
                       </span>
                     ) : (
                       <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">

@@ -347,6 +347,15 @@ export function formatAuditDetail(
             : "";
           return `Registró ficha DECE (Exp. ${code}${stName}${course} • Motivo: ${cat}${prio ? ` • Prioridad: ${prio}` : ""})${notifyTag}`;
         }
+        if (op === "REJECT_DECE_NOTIFICATION") {
+          const stName = details.student_name
+            ? ` de ${String(details.student_name)}`
+            : "";
+          const reason = details.rejection_reason
+            ? ` — Motivo: "${String(details.rejection_reason)}"`
+            : "";
+          return `Rechazó y devolvió al docente el reporte DECE${stName} (Exp. ${code})${reason}`;
+        }
         if (op === "UPDATE_CASE" || status) {
           return `Actualizó ficha de seguimiento DECE (Exp. ${code}${status ? ` • Nuevo estado: ${status}` : ""})`;
         }
@@ -382,6 +391,13 @@ export function formatAuditDetail(
     }
 
     case "DELETE_DOCUMENT":
+      if (details.module === "SEGUIMIENTO_DECE") {
+        const code = String(details.student_code ?? "—");
+        const stName = details.student_name
+          ? ` de ${String(details.student_name)}`
+          : "";
+        return `Eliminó reporte DECE${stName} (Exp. ${code}) de la bandeja y repositorio`;
+      }
       return `Eliminó permanentemente del repositorio: "${String(details.file_name ?? details.title ?? "documento")}"`;
 
     case "UPDATE_TAXONOMY": {

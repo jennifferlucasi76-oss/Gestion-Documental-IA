@@ -934,6 +934,12 @@ export function DocenteStudentFollowUpWorkspace({
                               Enviado a Secretaría (pendiente)
                             </span>
                           )}
+                          {c.secretariaDispatchStatus === "rechazado" && (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-ue-crimson/35 bg-ue-crimson-soft px-2 py-0.5 text-[10px] font-bold text-ue-crimson">
+                              <AlertTriangle className="h-3 w-3" />
+                              Rechazado por Secretaría
+                            </span>
+                          )}
                         </div>
                         <h4 className="mt-1.5 text-sm font-bold text-foreground">
                           {c.studentName}{" "}
@@ -970,6 +976,20 @@ export function DocenteStudentFollowUpWorkspace({
                       <strong>Orientación / Acciones:</strong>{" "}
                       {c.recommendations}
                     </p>
+
+                    {c.secretariaDispatchStatus === "rechazado" &&
+                      c.secretariaRejectionReason && (
+                        <div className="mt-2 rounded-xl border border-ue-crimson/30 bg-ue-crimson-soft/45 p-2.5 text-[11px] text-ue-crimson-deep">
+                          <strong>
+                            Devuelto por Secretaría
+                            {c.secretariaRejectedBy
+                              ? ` (${c.secretariaRejectedBy})`
+                              : ""}
+                            :
+                          </strong>{" "}
+                          {c.secretariaRejectionReason}
+                        </div>
+                      )}
 
                     {c.attachedDocuments && c.attachedDocuments.length > 0 && (
                       <div className="mt-2 flex flex-wrap items-center gap-1.5">

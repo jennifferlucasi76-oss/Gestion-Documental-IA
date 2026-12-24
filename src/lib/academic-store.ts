@@ -100,10 +100,13 @@ export interface DeceFollowUpRecord {
   }>;
   /** Flujo de notificación a Secretaría y PDF oficial generado automáticamente */
   notifySecretaria?: boolean;
-  secretariaDispatchStatus?: "no_aplica" | "pendiente" | "notificado";
+  secretariaDispatchStatus?: "no_aplica" | "pendiente" | "notificado" | "rechazado";
   secretariaDispatchedAt?: string | null;
   secretariaDispatchedBy?: string | null;
   secretariaDispatchCode?: string | null;
+  secretariaRejectionReason?: string | null;
+  secretariaRejectedAt?: string | null;
+  secretariaRejectedBy?: string | null;
   reportDocumentId?: string | null;
   reportFileName?: string | null;
   createdAt: string;
