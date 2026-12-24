@@ -572,16 +572,15 @@ export function SecretariaDispatchWorkspace({
         <div className="flex flex-col justify-between gap-4 pl-2 lg:flex-row lg:items-center">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wider text-ue-crimson">
-              Atención de Solicitudes Internas y Externas
+              Atención de Reportes Docentes y Trámites Oficiales
             </p>
             <h2 className="mt-1 text-xl font-bold tracking-tight text-foreground sm:text-2xl">
-              Búsqueda Semántica y Despacho Documental
+              Bandeja y Despacho Documental
             </h2>
             <p className="mt-1 max-w-2xl text-sm text-foreground/65">
-              Busca por nombre, cédula o asunto con IA para localizar el
-              documento exacto y enlazarlo automáticamente con el representante
-              o docente registrado para despacharlo por correo con sello
-              SHA-256.
+              Gestiona los reportes recibidos de docentes en formato de bandeja
+              de correo, notifica a representantes legales y registra despachos
+              oficiales trazables con verificación criptográfica SHA-256.
             </p>
           </div>
 

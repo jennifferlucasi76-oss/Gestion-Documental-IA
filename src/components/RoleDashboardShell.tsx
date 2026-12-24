@@ -12,6 +12,7 @@ import {
   FilePlus2,
   GraduationCap,
   HeartHandshake,
+  Inbox,
   LayoutDashboard,
   Layers,
   Search,
@@ -515,14 +516,14 @@ export async function RoleDashboardShell({
                       }`}
                     >
                       <span className="flex items-center gap-2.5">
-                        <Search
+                        <Inbox
                           className={`h-4 w-4 ${
                             activeNav === "despacho"
                               ? "text-ue-gold"
                               : "text-ue-crimson/70"
                           }`}
                         />
-                        Búsqueda y Despacho
+                        Bandeja y Despacho
                       </span>
                       {pendingDeceCount > 0 && (
                         <span

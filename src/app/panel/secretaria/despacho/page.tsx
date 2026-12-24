@@ -173,7 +173,7 @@ async function DespachoContent() {
       roleKey="secretaria"
       profile={profile}
       activeNav="despacho"
-      pageTitle="Búsqueda y Despacho"
+      pageTitle="Bandeja y Despacho"
     >
       <SecretariaDispatchWorkspace
         initialDispatches={store.dispatches}

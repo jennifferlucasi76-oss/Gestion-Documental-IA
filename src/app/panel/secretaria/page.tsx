@@ -82,11 +82,11 @@ async function SecretariaContent() {
       href: "/panel/secretaria/despacho",
       icon: Search,
       num: "03",
-      title: "Búsqueda y Despacho",
-      subtitle: "Atención de solicitudes internas y externas",
+      title: "Bandeja y Despacho",
+      subtitle: "Reportes docentes y entregas oficiales",
       description:
-        "Localiza expedientes y resoluciones con búsqueda semántica, emite códigos de despacho y exporta el registro a Excel.",
-      cta: "Ir a despachos",
+        "Atiende la bandeja de reportes docentes (DECE), notifica a representantes con sello SHA-256 y registra despachos trazables.",
+      cta: "Ir a bandeja y despacho",
     },
   ];
 

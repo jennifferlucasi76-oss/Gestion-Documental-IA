@@ -250,10 +250,10 @@ export const ROLE_CONFIG: Record<UserRole, RoleDefinition> = {
       },
       {
         id: "busqueda-despacho",
-        title: "Búsqueda y Despacho",
-        subtitle: "Recuperación semántica inmediata",
+        title: "Bandeja y Despacho",
+        subtitle: "Notificaciones docentes y despachos oficiales",
         description:
-          "Utilización del módulo de recuperación semántica para localizar de forma inmediata expedientes de estudiantes, resoluciones o archivos históricos ante solicitudes internas o externas.",
+          "Atención de reportes docentes (DECE) en bandeja institucional, notificación por correo a representantes legales y registro trazable de despachos con sello SHA-256.",
         iconName: "search",
       },
     ],
